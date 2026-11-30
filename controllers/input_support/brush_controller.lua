@@ -462,6 +462,93 @@ local function commitPixelWriteBatch(batch)
   return applied
 end
 
+--- Overwrite the CHR pattern already placed in one nametable cell.
+--- pixels: 64 indices (0-3), row-major. Shared tile indices are updated in place.
+--- Returns true, or false, "empty" when the cell has no tile.
+function M.writeIndexedTilePixels(app, win, layerIndex, col, row, pixels)
+  if type(pixels) ~= "table" then
+    return false, "Paste failed"
+  end
+
+  local item = resolveTileLayerCellItem(win, layerIndex, col, row)
+  if not item then
+    return false, "empty"
+  end
+
+  local function clampIndex(color)
+    color = math.floor(tonumber(color) or 0)
+    if color < 0 then
+      return 0
+    end
+    if color > 3 then
+      return 3
+    end
+    return color
+  end
+
+  local function invalidateCell()
+    if win and type(win.invalidateNametableLayerCanvas) == "function" then
+      win:invalidateNametableLayerCanvas(layerIndex, col, row)
+    end
+  end
+
+  local bankIdx = item._bankIndex
+  local tileIndex = item.index
+  if type(bankIdx) == "number" and type(tileIndex) == "number" then
+    local state = app and app.appEditState
+    local bankBytes = state and state.chrBanksBytes and state.chrBanksBytes[bankIdx]
+    if not bankBytes then
+      return false, "Cannot paint: CHR bank not loaded"
+    end
+
+    local tileRef = BankViewController.getTileRef(state, bankIdx, tileIndex)
+    local batch = makePixelWriteBatch(app, 0)
+    local targets = getSyncTargets(app, bankIdx, tileIndex, win)
+    for i = 1, 64 do
+      local tx = (i - 1) % 8
+      local ty = math.floor((i - 1) / 8)
+      local before = 0
+      if item.getPixel then
+        before = item:getPixel(tx, ty) or 0
+      end
+      stagePixelWriteToTargets(batch, targets, tx, ty, clampIndex(pixels[i]), before)
+    end
+    if not commitPixelWriteBatch(batch) then
+      return false, "Paste failed"
+    end
+    if item ~= tileRef and item.edit then
+      for i = 1, 64 do
+        local tx = (i - 1) % 8
+        local ty = math.floor((i - 1) / 8)
+        item:edit(tx, ty, clampIndex(pixels[i]))
+      end
+    end
+    invalidateCell()
+    return true
+  end
+
+  if item.edit then
+    local undoRedo = app and app.undoRedo
+    for i = 1, 64 do
+      local tx = (i - 1) % 8
+      local ty = math.floor((i - 1) / 8)
+      local color = clampIndex(pixels[i])
+      local before = 0
+      if item.getPixel then
+        before = item:getPixel(tx, ty) or 0
+      end
+      if undoRedo and undoRedo.activeEvent and undoRedo.recordDirectPixelChange then
+        undoRedo:recordDirectPixelChange(item, tx, ty, before, color)
+      end
+      item:edit(tx, ty, color)
+    end
+    invalidateCell()
+    return true
+  end
+
+  return false, "empty"
+end
+
 local function applyPixelToTargets(app, targets, tx, ty, color, beforeValue)
   if (beforeValue or 0) == (color or 0) then
     return false

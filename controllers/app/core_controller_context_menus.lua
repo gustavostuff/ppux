@@ -487,7 +487,11 @@ function AppCoreController:_appendPasteContextMenuItem(items, context)
   if availability and availability.oamOsImage then
     return items
   end
-  if not (availability and availability.allowed and KeyboardClipboardController.hasClipboardData()) then
+  -- PPU nametable paste can read an OS image, so the row stays available
+  -- even when the in-app tile clipboard is empty. An image wins at paste time;
+  -- otherwise this row still pastes the in-app tile clipboard.
+  local canPasteImage = availability and availability.ppuNametableOsImage
+  if not (availability and availability.allowed and (canPasteImage or KeyboardClipboardController.hasClipboardData())) then
     return items
   end
 

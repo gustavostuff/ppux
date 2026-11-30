@@ -1126,6 +1126,9 @@ function M.getActionAvailability(ctx, focus, action, opts)
     if WindowCaps.isOamAnimation(focus) and layer.kind == "sprite" then
       return { allowed = true, layerIndex = layerIndex, layer = layer, oamOsImage = true }
     end
+    if WindowCaps.isPpuFrame(focus) and layer.kind == "tile" and layer.attrMode ~= true then
+      return { allowed = true, layerIndex = layerIndex, layer = layer, ppuNametableOsImage = true }
+    end
     if not clipboard or not clipboard.kind then
       return { allowed = false, reason = "Clipboard is empty", layerIndex = layerIndex, layer = layer }
     end
@@ -1267,6 +1270,34 @@ local function doCopy(ctx, focus)
   return true
 end
 
+local function pastePpuNametableClipboardImage(ctx, focus, layerIndex)
+  local ClipboardNative = require("utils.ppux_clipboard_native")
+  local img, err = ClipboardNative.getImageData()
+  if not img then
+    if err == "no_image" then
+      return false
+    end
+    if err == "unavailable" then
+      showWarning(ctx, "Image clipboard is unavailable")
+    else
+      showWarning(ctx, "Failed to read clipboard image: " .. tostring(err or "unknown error"))
+    end
+    return true
+  end
+
+  local ImageImport = require("controllers.rom.image_import_controller")
+  local ok, info = ImageImport.pasteImageDataToPpuNametableSelection(ctx and ctx.app, focus, img, layerIndex)
+  if not ok then
+    showWarning(ctx, info or "Paste failed")
+    return true
+  end
+
+  local count = tonumber(info) or 0
+  local message = (count == 1) and "Pasted image into 1 tile" or string.format("Pasted image into %d tiles", count)
+  StatusHelpers.setStatus(ctx, message)
+  return true
+end
+
 local function pasteOamClipboardImage(ctx, focus)
   local ClipboardNative = require("utils.ppux_clipboard_native")
   local img, err = ClipboardNative.getImageData()
@@ -1305,6 +1336,20 @@ local function doPaste(ctx, focus, opts)
 
   local layerIndex = avail.layerIndex
   local layer = avail.layer
+  if avail.ppuNametableOsImage then
+    if pastePpuNametableClipboardImage(ctx, focus, layerIndex) then
+      return true
+    end
+    if not clipboard or not clipboard.kind then
+      StatusHelpers.setStatus(ctx, "Clipboard is empty")
+      return true
+    end
+    local compatibilityError = getPasteCompatibilityError(focus, layer, clipboard)
+    if compatibilityError then
+      StatusHelpers.setStatus(ctx, compatibilityError)
+      return true
+    end
+  end
   local pasteResult = {
     count = 0,
     shifted = false,
@@ -1526,7 +1571,12 @@ function M.handlePasteSelection(ctx, utils, key, focus)
   if ctx.getMode() == "edit" then
     local sketchPaste = WindowCaps.isSketchCanvas(focus) and not WindowCaps.isSketchReflectNametable(focus)
     local oamPaste = WindowCaps.isOamAnimation(focus)
-    if not sketchPaste and not oamPaste then
+    local ppuNametablePaste = false
+    if WindowCaps.isPpuFrame(focus) and focus.layers and type(focus.getActiveLayerIndex) == "function" then
+      local activeLayer = focus.layers[focus:getActiveLayerIndex()]
+      ppuNametablePaste = activeLayer and activeLayer.kind == "tile" and activeLayer.attrMode ~= true
+    end
+    if not sketchPaste and not oamPaste and not ppuNametablePaste then
       return false
     end
   end

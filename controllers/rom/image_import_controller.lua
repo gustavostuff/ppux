@@ -9,6 +9,8 @@ local DebugController = require("controllers.dev.debug_controller")
 local ChrDuplicateSync = require("controllers.chr.duplicate_sync_controller")
 local PngPaletteMappingController = require("controllers.png.palette_mapping_controller")
 local WindowCaps = require("controllers.window.window_capabilities")
+local MultiSelectController = require("controllers.input_support.multi_select_controller")
+local PatternLayerGate = require("controllers.window.pattern_layer_gate")
 
 local M = {}
 
@@ -781,6 +783,148 @@ function M.decodePngFileToIndexedPixels(file, paletteColors)
   end
 
   return flat, width, height
+end
+
+local PPU_IMAGE_PASTE_NEEDS_SELECTION = "A selection is needed to paste the image data clipboard"
+
+--- Paste clipboard image pixels onto the selected nametable cells of a PPU frame.
+--- A single selected cell takes the image's top-left 8x8. A multi-selection uses the
+--- enclosing box: each selected cell takes the quad at that same offset, and cells
+--- that are not selected are left alone. Quads outside the image are ignored.
+--- Returns true, writtenCount or false, message.
+function M.pasteImageDataToPpuNametableSelection(app, win, imgData, layerIndex)
+  if not WindowCaps.isPpuFrame(win) then
+    return false, "Image paste is only available for PPU frame nametable layers"
+  end
+  if type(layerIndex) ~= "number" then
+    if type(win.getActiveLayerIndex) == "function" then
+      layerIndex = win:getActiveLayerIndex()
+    elseif type(win.activeLayerIndex) == "number" then
+      layerIndex = win.activeLayerIndex
+    end
+  end
+
+  local layer = win.layers and win.layers[layerIndex]
+  if not (layer and layer.kind == "tile" and layer.attrMode ~= true) then
+    return false, "Image paste is only available for PPU frame nametable layers"
+  end
+
+  local locked, lockReason = PatternLayerGate.isLayerInteractionLocked(win, layerIndex)
+  if locked then
+    return false, lockReason or "This layer cannot be edited"
+  end
+
+  local fallbackCol, fallbackRow
+  if type(win.getSelected) == "function" then
+    local col, row, selectedLayer = win:getSelected()
+    if type(col) == "number" and type(row) == "number" and (selectedLayer == nil or selectedLayer == layerIndex) then
+      fallbackCol, fallbackRow = col, row
+    end
+  end
+
+  local cells = MultiSelectController.getSelectedTileCells(win, layerIndex, fallbackCol, fallbackRow)
+  if #cells == 0 then
+    return false, PPU_IMAGE_PASTE_NEEDS_SELECTION
+  end
+
+  if not (imgData and imgData.getWidth and imgData.getHeight and imgData.getPixel) then
+    return false, "Clipboard image is invalid"
+  end
+
+  local width, height = imgData:getWidth(), imgData:getHeight()
+  local dimOk, dimErr = validateImageDimensions(width, height)
+  if not dimOk then
+    return false, dimErr
+  end
+
+  local colorOk, colorErr = validateImageColors(imgData)
+  if not colorOk then
+    return false, colorErr
+  end
+
+  local indexedData, _, uniqueCount = convertToIndexedByBrightness(imgData)
+  if not indexedData then
+    return false, "Could not map PNG colors"
+  end
+  uniqueCount = math.floor(tonumber(uniqueCount) or 0)
+  if uniqueCount > 4 then
+    return false, string.format("Image has more than 4 colors (%d found)", uniqueCount)
+  end
+
+  local tilesWide = math.floor(width / 8)
+  local tilesHigh = math.floor(height / 8)
+  local minCol, minRow = cells[1].col, cells[1].row
+  for i = 2, #cells do
+    local cell = cells[i]
+    if cell.col < minCol then
+      minCol = cell.col
+    end
+    if cell.row < minRow then
+      minRow = cell.row
+    end
+  end
+
+  local undoRedo = app and app.undoRedo
+  local startedUndo = false
+  if undoRedo and type(undoRedo.startPaintEvent) == "function" and undoRedo.activeEvent == nil then
+    undoRedo:startPaintEvent()
+    startedUndo = true
+  end
+
+  local function finishUndo()
+    if startedUndo and type(undoRedo.finishPaintEvent) == "function" then
+      startedUndo = false
+      undoRedo:finishPaintEvent()
+    end
+  end
+
+  local function quadPixels(qx, qy)
+    local out = {}
+    local n = 1
+    local x0 = qx * 8
+    local y0 = qy * 8
+    for y = 1, 8 do
+      local row = indexedData[y0 + y]
+      for x = 1, 8 do
+        out[n] = row and row[x0 + x] or 0
+        n = n + 1
+      end
+    end
+    return out
+  end
+
+  local BrushController = require("controllers.input_support.brush_controller")
+  local written = 0
+  for _, cell in ipairs(cells) do
+    local qx = cell.col - minCol
+    local qy = cell.row - minRow
+    if qx >= 0 and qy >= 0 and qx < tilesWide and qy < tilesHigh then
+      local ok, err = BrushController.writeIndexedTilePixels(
+        app,
+        win,
+        layerIndex,
+        cell.col,
+        cell.row,
+        quadPixels(qx, qy)
+      )
+      if not ok and err ~= "empty" then
+        finishUndo()
+        return false, err or "Paste failed"
+      end
+      if ok then
+        written = written + 1
+      end
+    end
+  end
+
+  finishUndo()
+  if written == 0 then
+    return false, "No selected tiles could take the image"
+  end
+  if app and type(app.markUnsaved) == "function" then
+    app:markUnsaved("pixel_edit")
+  end
+  return true, written
 end
 
 return M
