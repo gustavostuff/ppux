@@ -497,8 +497,16 @@ function M.install(Taskbar, Helpers)
     if self:_isTaskbarGroupedByKind() then
       for i = startIndex, endIndex do
         local group = self._kindGroups and self._kindGroups[i] or nil
-        if group and group.windows and group.windows[1] then
-          buttons[#buttons + 1] = ensureKindGroupButton(self, group)
+        local windows = group and group.windows or nil
+        if windows and windows[1] then
+          if #windows == 1 then
+            local btn = ensureTaskbarButtonForWindow(self, windows[1])
+            if btn then
+              buttons[#buttons + 1] = btn
+            end
+          else
+            buttons[#buttons + 1] = ensureKindGroupButton(self, group)
+          end
         end
       end
     else

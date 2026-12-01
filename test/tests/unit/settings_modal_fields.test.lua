@@ -21,14 +21,14 @@ describe("settings_modal_fields.lua", function()
     expect(rows[1].id).toBe("fullscreen")
     expect(rows[4].id).toBe("never_show_resize_handle")
     expect(rows[5].id).toBe("group_taskbar_by_kind")
-    expect(rows[5].label).toBe("Group per kind")
+    expect(rows[5].label).toBe("Group windows")
     expect(rows[5].buttonSpec.getText()).toBe("Off")
     rows[5].buttonSpec.action()
     expect(enabled).toBe(true)
     expect(rows[5].buttonSpec.getText()).toBe("On")
   end)
 
-  it("toggles Group per kind from the settings dialog", function()
+  it("toggles Group windows from the settings dialog", function()
     local enabled = false
     local dialog = SettingsModal.new()
     dialog:show({

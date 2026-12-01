@@ -1130,6 +1130,30 @@ local function runBlurredShadowMaskPass(app, maskDrawerFn)
   return true
 end
 
+--- Grouped taskbar is a centered strip with square bottom corners. Its shadow must follow that
+--- rect; the full-canvas bar is only the ungrouped silhouette.
+local function drawTaskbarShadowMask(app, shadowOx, shadowOy, cw, ch)
+  local tb = app.taskbar
+  local tbH = (tb and tonumber(tb.h)) or UiScale.taskbarHeight()
+  tbH = math.max(0, tbH)
+  if tbH <= 0 then
+    return
+  end
+  local grouped = tb and tb._isTaskbarGroupedByKind and tb:_isTaskbarGroupedByKind()
+  local tbW = tb and tonumber(tb.w) or 0
+  if grouped and tbW > 0 then
+    local L, T, W, H = pixelEnvelope(tb.x or 0, tb.y or (ch - tbH), tbW, tonumber(tb.h) or tbH)
+    if W > 0 and H > 0 then
+      drawHardShadowTopRoundedStripFill(L + shadowOx, T + shadowOy, W, H)
+    end
+    return
+  end
+  local tbY = ch - tbH
+  if tbY >= 0 then
+    drawHardShadowRoundedFill(shadowOx, tbY + shadowOy, cw, tbH)
+  end
+end
+
 --- All base silhouettes are rasterized into shadowMaskCanvas first; menus use the same pass as windows/chrome.
 local function drawAllWindowShadows(app)
   local wm = app.wm
@@ -1153,12 +1177,7 @@ local function drawAllWindowShadows(app)
     if type(topH) == "number" and topH > 0 then
       drawHardShadowRoundedFill(shadowOx, shadowOy, cw, topH)
     end
-    local tbH = (app.taskbar and tonumber(app.taskbar.h)) or UiScale.taskbarHeight()
-    tbH = math.max(0, tbH)
-    local tbY = ch - tbH
-    if tbH > 0 and tbY >= 0 then
-      drawHardShadowRoundedFill(shadowOx, tbY + shadowOy, cw, tbH)
-    end
+    drawTaskbarShadowMask(app, shadowOx, shadowOy, cw, ch)
 
     drawHardShadowMasksForOpenContextMenus(app, shadowOx, shadowOy)
     WindowLinkVisualController.drawHardShadowMasksForVisibleHandles(app, shadowOx, shadowOy)

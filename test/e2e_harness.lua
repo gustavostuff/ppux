@@ -384,6 +384,9 @@ function E2EHarness:findTaskbarButton(query)
     return nil
   end
   if kind == "mode_indicator" then
+    if taskbar._modeIndicatorVisible and not taskbar:_modeIndicatorVisible() then
+      return nil
+    end
     local font = love.graphics.getFont()
     local mode = (self.app and self.app.mode == "edit") and "Edit" or "Tile"
     local textW = (font and font:getWidth(mode)) or 0

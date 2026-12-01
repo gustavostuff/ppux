@@ -127,6 +127,10 @@ function M.run()
   setCanvasSize(app, IMAGE_W, IMAGE_H)
   hideAppToolbar(app)
   closeAllWindows(app)
+  app.appEditState = app.appEditState or {}
+  if type(app.appEditState.romSha1) ~= "string" or app.appEditState.romSha1 == "" then
+    app.appEditState.romSha1 = "capture-mode-indicator"
+  end
   if app.wm then
     app.wm.focused = nil
   end

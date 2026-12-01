@@ -477,6 +477,7 @@ describe("taskbar.lua - minimized windows strip", function()
         getWidth = function() return 320 end,
         getHeight = function() return 240 end,
       },
+      hasLoadedROM = function() return true end,
     }
     local taskbar = Taskbar.new(app, { h = 15 })
     wm.taskbar = taskbar
@@ -494,6 +495,77 @@ describe("taskbar.lua - minimized windows strip", function()
 
     expect(hoverX ~= nil).toBe(true)
     expect(taskbar:isInteractiveAt(hoverX, hoverY)).toBe(true)
+  end)
+
+  it("hides the Tile/Edit indicator when no project is loaded", function()
+    local wm = WM.new()
+    local app = {
+      wm = wm,
+      mode = "tile",
+      canvas = {
+        getWidth = function() return 320 end,
+        getHeight = function() return 240 end,
+      },
+      groupTaskbarByKind = true,
+      hasLoadedROM = function() return false end,
+    }
+    local taskbar = Taskbar.new(app, { h = 15 })
+    wm.taskbar = taskbar
+    wm:add({ title = "Alpha", kind = "palette", _closed = false, _minimized = false })
+    wm:add({ title = "Zulu", kind = "palette", _closed = false, _minimized = false })
+    taskbar:updateLayout(320, 240)
+
+    expect(taskbar:_modeIndicatorVisible()).toBe(false)
+    local hoverY = taskbar.y + math.floor(taskbar.h / 2)
+    for x = math.floor(taskbar.x), math.floor(taskbar.x + taskbar.w) do
+      expect(taskbar:_modeIndicatorContains(x, hoverY)).toBe(false)
+    end
+
+    local canvas = love.graphics.newCanvas(320, 240)
+    love.graphics.push("all")
+    local drew, drawErr = pcall(function()
+      love.graphics.setCanvas({ canvas, depthstencil = true })
+      love.graphics.origin()
+      love.graphics.clear(0, 0, 0, 0)
+      taskbar:draw()
+    end)
+    love.graphics.setStencilTest()
+    love.graphics.setCanvas()
+    love.graphics.pop()
+    if not drew then
+      error(drawErr, 0)
+    end
+    local img = canvas:newImageData()
+    local paintedBadge = false
+    local y0 = math.floor(taskbar.y)
+    local y1 = math.floor(taskbar.y + taskbar.h - 1)
+    for py = y0, y1 do
+      for px = 0, 319 do
+        local r, g, b = img:getPixel(px, py)
+        if r < 0.05 and g > 0.4 and b < 0.05 then
+          paintedBadge = true
+          break
+        end
+      end
+      if paintedBadge then
+        break
+      end
+    end
+    expect(paintedBadge).toBe(false)
+    local last = taskbar.buttons[#taskbar.buttons]
+    expect(math.floor(last.x + last.w)).toBe(math.floor(taskbar.x + taskbar.w))
+    local hiddenW = taskbar.w
+
+    local clickX = taskbar.x + taskbar.w - 1
+    expect(taskbar:mousepressed(clickX, hoverY, 1)).toBe(true)
+    expect(taskbar:mousereleased(clickX, hoverY, 1)).toBe(true)
+    expect(app.mode).toBe("tile")
+
+    app.hasLoadedROM = function() return true end
+    taskbar:updateLayout(320, 240)
+    expect(taskbar:_modeIndicatorVisible()).toBe(true)
+    expect(taskbar.w > hiddenW).toBe(true)
+    expect(taskbar:_modeIndicatorContains(taskbar.x + taskbar.w - taskbar:_modeIndicatorRightPad() - 1, hoverY)).toBe(true)
   end)
 
   it("sorts minimized windows by the defined visual kind order", function()
@@ -717,11 +789,18 @@ describe("taskbar.lua - minimized windows strip", function()
         groups[#groups + 1] = button
       end
     end
-    expect(#groups).toBe(2)
+    expect(#groups).toBe(1)
     expect(groups[1].kindGroupKey).toBe("palette")
-    expect(groups[2].kindGroupKey).toBe("chr")
     expect(groups[1].kindGroupHasFocus).toBeFalsy()
-    expect(groups[2].kindGroupHasFocus).toBeTruthy()
+    local banksButton = nil
+    for _, button in ipairs(taskbar.buttons) do
+      if button.minimizedWindow == banks then
+        banksButton = button
+      end
+    end
+    expect(banksButton).toBeTruthy()
+    expect(banksButton.isKindGroupButton).toBeFalsy()
+    expect(banksButton.focused).toBe(true)
 
     local px = groups[1].x + 1
     local py = groups[1].y + 1
@@ -754,5 +833,229 @@ describe("taskbar.lua - minimized windows strip", function()
     expect(taskbar:mousereleased(clickX, clickY, 1)).toBeTruthy()
     expect(wm:getFocus()).toBe(alpha)
     expect(alpha._minimized).toBeFalsy()
+  end)
+
+  it("shrinks and centers the taskbar when windows are grouped by kind", function()
+    local wm = WM.new()
+    local app = {
+      wm = wm,
+      mode = "tile",
+      canvas = {
+        getWidth = function() return 320 end,
+        getHeight = function() return 240 end,
+      },
+      groupTaskbarByKind = true,
+      hasLoadedROM = function() return true end,
+    }
+    local taskbar = Taskbar.new(app, { h = 15 })
+    wm.taskbar = taskbar
+
+    local zulu = { title = "Zulu", kind = "palette", _closed = false, _minimized = false }
+    local banks = { title = "Banks", kind = "chr", _closed = false, _minimized = false }
+    local alpha = { title = "Alpha", kind = "palette", _closed = false, _minimized = false }
+    wm:add(zulu)
+    wm:add(banks)
+    wm:add(alpha)
+    taskbar:updateLayout(320, 240)
+
+    local contentW = taskbar:_groupedTaskbarContentWidth()
+    expect(contentW < 320).toBe(true)
+    expect(taskbar.w).toBe(contentW)
+    expect(taskbar.x).toBe(math.floor((320 - contentW) / 2))
+    expect(taskbar:contains(0, taskbar.y + 1)).toBe(false)
+    expect(taskbar:contains(319, taskbar.y + 1)).toBe(false)
+    expect(taskbar:contains(taskbar.x + 1, taskbar.y + 1)).toBe(true)
+
+    expect(taskbar.menuButton.x).toBe(taskbar.x + taskbar.paddingX)
+    local last = taskbar.buttons[#taskbar.buttons]
+    expect(last.x > taskbar.menuButton.x).toBe(true)
+
+    local hoverY = taskbar.y + math.floor(taskbar.h / 2)
+    local modeLeft = nil
+    for x = math.floor(last.x + last.w), math.floor(taskbar.x + taskbar.w) do
+      if taskbar:_modeIndicatorContains(x, hoverY) then
+        modeLeft = x
+        break
+      end
+    end
+    expect(modeLeft).toBe(math.floor(last.x + last.w + taskbar.spacing))
+    expect(taskbar:_modeIndicatorContains(taskbar.x + taskbar.w - taskbar:_modeIndicatorRightPad() - 1, hoverY)).toBe(true)
+
+    taskbar:updateLayout(20, 240)
+    expect(taskbar.x).toBe(0)
+    expect(taskbar.w).toBe(20)
+
+    app.groupTaskbarByKind = false
+    taskbar:updateLayout(320, 240)
+    expect(taskbar.x).toBe(0)
+    expect(taskbar.w).toBe(320)
+  end)
+
+  it("rounds only the grouped taskbar's top corners using the title bar radius", function()
+    local wm = WM.new()
+    local app = {
+      wm = wm,
+      mode = "tile",
+      canvas = {
+        getWidth = function() return 320 end,
+        getHeight = function() return 240 end,
+      },
+      groupTaskbarByKind = true,
+    }
+    local taskbar = Taskbar.new(app, { h = 15 })
+    wm.taskbar = taskbar
+    wm:add({ title = "Alpha", kind = "palette", _closed = false, _minimized = false })
+    wm:add({ title = "Zulu", kind = "palette", _closed = false, _minimized = false })
+    taskbar:updateLayout(320, 240)
+
+    expect(taskbar:_groupedCornerRadius()).toBe(2)
+    expect(taskbar:contains(taskbar.x, taskbar.y)).toBe(false)
+    expect(taskbar:contains(taskbar.x + taskbar.w - 1, taskbar.y)).toBe(false)
+    expect(taskbar:contains(taskbar.x, taskbar.y + taskbar.h - 1)).toBe(true)
+    expect(taskbar:contains(taskbar.x + taskbar.w - 1, taskbar.y + taskbar.h - 1)).toBe(true)
+    expect(taskbar:contains(taskbar.x + math.floor(taskbar.w / 2), taskbar.y)).toBe(true)
+
+    local function drawToImage()
+      local canvas = love.graphics.newCanvas(320, 240)
+      love.graphics.push("all")
+      local ok, err = pcall(function()
+        love.graphics.setCanvas({ canvas, depthstencil = true })
+        love.graphics.origin()
+        love.graphics.clear(0, 0, 0, 0)
+        taskbar:draw()
+      end)
+      love.graphics.setStencilTest()
+      love.graphics.setCanvas()
+      love.graphics.pop()
+      if not ok then
+        error(err, 0)
+      end
+      return canvas:newImageData()
+    end
+
+    local img = drawToImage()
+    local x = math.floor(taskbar.x)
+    local y = math.floor(taskbar.y)
+    local w = math.floor(taskbar.w)
+    local h = math.floor(taskbar.h)
+    local _, _, _, topLeftA = img:getPixel(x, y)
+    local _, _, _, topRightA = img:getPixel(x + w - 1, y)
+    local _, _, _, bottomLeftA = img:getPixel(x, y + h - 1)
+    local _, _, _, bottomRightA = img:getPixel(x + w - 1, y + h - 1)
+    local _, _, _, topMidA = img:getPixel(x + math.floor(w / 2), y)
+    expect(topLeftA).toBe(0)
+    expect(topRightA).toBe(0)
+    expect(bottomLeftA > 0).toBe(true)
+    expect(bottomRightA > 0).toBe(true)
+    expect(topMidA > 0).toBe(true)
+
+    app.groupTaskbarByKind = false
+    taskbar:updateLayout(320, 240)
+    expect(taskbar:_groupedCornerRadius()).toBe(0)
+    expect(taskbar:contains(0, taskbar.y)).toBe(true)
+    img = drawToImage()
+    local _, _, _, sharpA = img:getPixel(0, math.floor(taskbar.y))
+    expect(sharpA > 0).toBe(true)
+  end)
+
+  it("casts the grouped taskbar shadow on the centered strip", function()
+    local AppCoreController = require("controllers.app.core_controller")
+    local canvas = love.graphics.newCanvas(320, 240)
+    local wm = WM.new()
+    local app = setmetatable({
+      canvas = canvas,
+      wm = wm,
+      windowShadowEnabled = true,
+      windowShadowStrength = 1,
+      windowShadowBlur = 0,
+      themeMode = "dark",
+      groupTaskbarByKind = true,
+    }, AppCoreController)
+    local taskbar = Taskbar.new(app, { h = 20 })
+    wm.taskbar = taskbar
+    app.taskbar = taskbar
+    taskbar.x = 100
+    taskbar.y = 220
+    taskbar.w = 80
+    taskbar.h = 20
+
+    local function shadowAlphaAt(px, py)
+      love.graphics.push("all")
+      love.graphics.setCanvas(canvas)
+      love.graphics.origin()
+      love.graphics.clear(0, 0, 0, 0)
+      love.graphics.setCanvas()
+      local ok, err = pcall(function()
+        app:drawAllWindowShadows()
+      end)
+      love.graphics.setCanvas()
+      love.graphics.setShader()
+      love.graphics.setBlendMode("alpha")
+      love.graphics.pop()
+      if not ok then
+        error(err, 0)
+      end
+      local img = canvas:newImageData()
+      local _, _, _, a = img:getPixel(px, py)
+      return a
+    end
+
+    expect(shadowAlphaAt(142, 232) > 0.05).toBe(true)
+    expect(shadowAlphaAt(40, 232) < 0.02).toBe(true)
+    expect(shadowAlphaAt(220, 232) < 0.02).toBe(true)
+
+    app.groupTaskbarByKind = false
+    taskbar.x = 0
+    taskbar.w = 320
+    expect(shadowAlphaAt(40, 232) > 0.05).toBe(true)
+  end)
+
+  it("places the main menu and its submenu on the canvas in grouped mode", function()
+    local wm = WM.new()
+    local canvasW, canvasH = 640, 360
+    local app = {
+      wm = wm,
+      canvas = {
+        getWidth = function() return canvasW end,
+        getHeight = function() return canvasH end,
+      },
+      groupTaskbarByKind = true,
+      hasLoadedROM = function() return true end,
+    }
+    local taskbar = Taskbar.new(app, { h = 15 })
+    wm.taskbar = taskbar
+    wm:add({ title = "Alpha", kind = "palette", _closed = false, _minimized = false })
+    wm:add({ title = "Zulu", kind = "palette", _closed = false, _minimized = false })
+    taskbar:updateLayout(canvasW, canvasH)
+
+    expect(taskbar.x > 0).toBe(true)
+    expect(taskbar.x + taskbar.w < canvasW).toBe(true)
+    expect(taskbar:toggleMenu()).toBe(true)
+
+    local gap = 2
+    local panel = taskbar.menuController.panel
+    expect(panel.x).toBe(taskbar.menuButton.x)
+    expect(panel.x >= gap).toBe(true)
+    expect(panel.x + panel.w <= canvasW - gap).toBe(true)
+    expect(panel.y + panel.h <= taskbar.y - gap).toBe(true)
+
+    local windowsRow = nil
+    for row = 1, panel.rows do
+      for col = 1, panel.cols do
+        local cell = panel.cells[row][col]
+        local text = cell and cell.button and cell.button.text or ""
+        if string.find(text, "Windows", 1, true) then
+          windowsRow = row
+        end
+      end
+    end
+    expect(windowsRow).toBeTruthy()
+    expect(taskbar.menuController:_openChildForRow(windowsRow)).toBe(true)
+
+    local child = taskbar.menuController.childMenu.panel
+    expect(child.x >= panel.x + panel.w).toBe(true)
+    expect(child.x + child.w <= canvasW - gap).toBe(true)
+    expect(child.y >= gap).toBe(true)
+    expect(child.y + child.h <= canvasH - gap).toBe(true)
   end)
 end)

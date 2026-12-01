@@ -11,10 +11,7 @@ function M.install(Taskbar, Helpers)
     local menuCell = UiScale.menuCellSize()
     self.menuController = ContextualMenuController.new({
       getBounds = function()
-        return {
-          w = self.x + self.w,
-          h = self.y + self.h,
-        }
+        return self:_menuClampBounds()
       end,
       cols = 8,
       cellW = menuCell,
@@ -171,11 +168,20 @@ function M.install(Taskbar, Helpers)
     local panelX = self.menuButton and self.menuButton.x or self.x
     local gap = ContextualMenuController.PARENT_GAP_PX or 2
     local panelY = self.y - menuH - gap
-    if panelY < 0 then
-      panelY = 0
+    local bounds = self:_menuClampBounds()
+    local maxW = tonumber(bounds.w) or 0
+    local maxH = tonumber(bounds.h) or 0
+    if panelY < gap then
+      panelY = gap
     end
-    if panelX + menuW > self.x + self.w then
-      panelX = math.max(self.x, self.x + self.w - menuW)
+    if maxH > 0 and panelY + menuH > maxH - gap then
+      panelY = math.max(gap, maxH - gap - menuH)
+    end
+    if panelX < gap then
+      panelX = gap
+    end
+    if maxW > 0 and panelX + menuW > maxW - gap then
+      panelX = math.max(gap, maxW - gap - menuW)
     end
     return panelX, panelY
   end

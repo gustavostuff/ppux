@@ -16,6 +16,44 @@ Taskbar.__index = Taskbar
 local DEFAULT_CANVAS_W = 640
 local DEFAULT_CANVAS_H = 360
 
+-- Window:drawHeader rounds the title bar with this radius.
+local TITLE_BAR_CORNER_RADIUS = 2
+
+local function fillTopRoundedRect(x, y, w, h, radius)
+  local r = math.min(tonumber(radius) or 0, math.floor(math.min(w, h) / 2))
+  if r <= 0 then
+    love.graphics.rectangle("fill", x, y, w, h)
+    return
+  end
+  love.graphics.rectangle("fill", x, y, w, h, r, r)
+  if h > r then
+    love.graphics.rectangle("fill", x, y + r, w, h - r)
+  end
+end
+
+local function missesTopRoundedCorner(px, py, x, y, w, h, radius)
+  local r = math.min(tonumber(radius) or 0, math.floor(math.min(w, h) / 2))
+  if r <= 0 then
+    return false
+  end
+  local cx = px + 0.5
+  local cy = py + 0.5
+  if cy >= y + r then
+    return false
+  end
+  if cx < x + r then
+    local dx = cx - (x + r)
+    local dy = cy - (y + r)
+    return (dx * dx + dy * dy) > (r * r)
+  end
+  if cx > x + w - r then
+    local dx = cx - (x + w - r)
+    local dy = cy - (y + r)
+    return (dx * dx + dy * dy) > (r * r)
+  end
+  return false
+end
+
 -- Backdrop behind the focused minimized window's taskbar icon: same ω as edit-mode pencil (utils/ui_pulse.lua + cursor shader).
 local WINDOW_ICON_BACKDROP_PX = 15
 
@@ -112,6 +150,30 @@ function Taskbar.new(app, data)
   return self
 end
 
+function Taskbar:_groupedTaskbarContentWidth()
+  local buttonSize = self.h
+  local spacing = tonumber(self.spacing) or 0
+  local width = tonumber(self.paddingX) or 0
+  local buttons = self.buttons or {}
+  for i, button in ipairs(buttons) do
+    local bw = self:_toolbarButtonDimensions(button, buttonSize)
+    width = width + bw
+    if i < #buttons then
+      width = width + spacing
+    end
+  end
+  local showMode = self._modeIndicatorVisible and self:_modeIndicatorVisible()
+  if showMode then
+    if #buttons > 0 then
+      width = width + spacing
+    end
+    local modeW = self._modeIndicatorWidth and self:_modeIndicatorWidth() or 0
+    local rightPad = self._modeIndicatorRightPad and self:_modeIndicatorRightPad() or 0
+    width = width + modeW + rightPad
+  end
+  return width
+end
+
 function Taskbar:updateLayout(canvasW, canvasH)
   local resolvedW = tonumber(canvasW)
   local resolvedH = tonumber(canvasH)
@@ -129,6 +191,7 @@ function Taskbar:updateLayout(canvasW, canvasH)
     resolvedH = (self.y and self.h and self.y >= 0) and (self.y + self.h) or DEFAULT_CANVAS_H
   end
 
+  self.x = 0
   self.w = resolvedW
   self.y = resolvedH - self.h
   if not (self.menuController and (self.menuController:isVisible() or self.menuController:hasPressedButton())) then
@@ -136,6 +199,14 @@ function Taskbar:updateLayout(canvasW, canvasH)
   end
 
   self:_buildVisibleToolbarButtons()
+
+  if self._isTaskbarGroupedByKind and self:_isTaskbarGroupedByKind() then
+    local contentW = self:_groupedTaskbarContentWidth()
+    if contentW > 0 and contentW < resolvedW then
+      self.w = contentW
+      self.x = math.floor((resolvedW - contentW) / 2)
+    end
+  end
 
   for _, btn in pairs(self.minimizedButtonsByWindow or {}) do
     btn._linkAnchorX = nil
@@ -293,7 +364,14 @@ function Taskbar:_assignMinimizedLinkAnchorsOffStrip(buttonSize, stripY)
   local x = self:_minimizedStripOriginX(buttonSize)
   if self._isTaskbarGroupedByKind and self:_isTaskbarGroupedByKind() then
     for _, group in ipairs(self._kindGroups or {}) do
-      local btn = self.kindGroupButtonsByKey and self.kindGroupButtonsByKey[group.key] or nil
+      local windows = group.windows or {}
+      local btn = nil
+      if #windows >= 2 then
+        btn = self.kindGroupButtonsByKey and self.kindGroupButtonsByKey[group.key] or nil
+      else
+        local win = windows[1]
+        btn = win and self.minimizedButtonsByWindow and self.minimizedButtonsByWindow[win] or nil
+      end
       if btn then
         local bw, bh = self:_toolbarButtonDimensions(btn, buttonSize)
         if type(btn._linkAnchorX) == "number" and type(btn._linkAnchorY) == "number" then
@@ -303,11 +381,13 @@ function Taskbar:_assignMinimizedLinkAnchorsOffStrip(buttonSize, stripY)
           btn._linkAnchorY = stripY + bh
           x = x + bw + spacing
         end
-        for _, win in ipairs(group.windows or {}) do
-          local windowButton = self.minimizedButtonsByWindow and self.minimizedButtonsByWindow[win]
-          if windowButton then
-            windowButton._linkAnchorX = btn._linkAnchorX
-            windowButton._linkAnchorY = btn._linkAnchorY
+        if #windows >= 2 then
+          for _, win in ipairs(windows) do
+            local windowButton = self.minimizedButtonsByWindow and self.minimizedButtonsByWindow[win]
+            if windowButton then
+              windowButton._linkAnchorX = btn._linkAnchorX
+              windowButton._linkAnchorY = btn._linkAnchorY
+            end
           end
         end
       end
@@ -348,6 +428,25 @@ function Taskbar:getTopY()
   return self.y
 end
 
+--- Screen rectangle menus may occupy. The taskbar used to span the canvas, so its right and
+--- bottom edges were the canvas edges. Grouped mode shrinks and centers the bar; menus still
+--- need the full canvas or submenus clamp against the strip.
+function Taskbar:_menuClampBounds()
+  local canvas = self.app and self.app.canvas
+  local w, h
+  if canvas and canvas.getWidth and canvas.getHeight then
+    w = tonumber(canvas:getWidth())
+    h = tonumber(canvas:getHeight())
+  end
+  if not w or w <= 0 then
+    w = (tonumber(self.x) or 0) + (tonumber(self.w) or 0)
+  end
+  if not h or h <= 0 then
+    h = (tonumber(self.y) or 0) + (tonumber(self.h) or 0)
+  end
+  return { w = w, h = h }
+end
+
 function Taskbar:_ensureKindGroupMenu()
   if self.kindGroupMenu then
     return self.kindGroupMenu
@@ -356,10 +455,7 @@ function Taskbar:_ensureKindGroupMenu()
   local menuCell = UiScale.menuCellSize()
   self.kindGroupMenu = ContextualMenuController.new({
     getBounds = function()
-      return {
-        w = self.x + self.w,
-        h = self.y + self.h,
-      }
+      return self:_menuClampBounds()
     end,
     cols = 8,
     cellW = menuCell,
@@ -421,9 +517,19 @@ function Taskbar:_toggleKindGroupMenu(btn)
   self:_showKindGroupMenu(btn)
 end
 
+function Taskbar:_groupedCornerRadius()
+  if self._isTaskbarGroupedByKind and self:_isTaskbarGroupedByKind() then
+    return TITLE_BAR_CORNER_RADIUS
+  end
+  return 0
+end
+
 function Taskbar:contains(px, py)
   local inBar = px >= self.x and px <= self.x + self.w and
     py >= self.y and py <= self.y + self.h
+  if inBar and missesTopRoundedCorner(px, py, self.x, self.y, self.w, self.h, self:_groupedCornerRadius()) then
+    inBar = false
+  end
   if inBar then return true end
   if self.kindGroupMenu and self.kindGroupMenu:isVisible() and self.kindGroupMenu:contains(px, py) then
     return true
@@ -628,9 +734,23 @@ function Taskbar:mousemoved(x, y)
 end
 
 function Taskbar:draw(eventText)
+  local cornerRadius = self:_groupedCornerRadius()
+  local clipped = false
+  if cornerRadius > 0 and self.w > 0 and self.h > 0 then
+    love.graphics.stencil(function()
+      fillTopRoundedRect(self.x, self.y, self.w, self.h, cornerRadius)
+    end, "replace", 1)
+    love.graphics.setStencilTest("greater", 0)
+    clipped = true
+  end
+
   local c = colors:focusedChromeColor()
   love.graphics.setColor(c[1], c[2], c[3], 1)
-  love.graphics.rectangle("fill", self.x, self.y, self.w, self.h)
+  if cornerRadius > 0 then
+    fillTopRoundedRect(self.x, self.y, self.w, self.h, cornerRadius)
+  else
+    love.graphics.rectangle("fill", self.x, self.y, self.w, self.h)
+  end
 
   local blinkLuminance = windowIconBackdropLuminance()
   local focusedWin = self.app and self.app.wm and self.app.wm.getFocus and self.app.wm:getFocus() or nil
@@ -662,6 +782,10 @@ function Taskbar:draw(eventText)
     love.graphics.setColor(wc[1], wc[2], wc[3], self.minimizedScrollbarOpacity or 0)
     love.graphics.rectangle("fill", thumbX, thumbY, thumbW, 2)
     love.graphics.setColor(colors.white)
+  end
+
+  if clipped then
+    love.graphics.setStencilTest()
   end
 
   if self.menuController then

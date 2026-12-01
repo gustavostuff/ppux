@@ -48,7 +48,10 @@ local function handleHorizontalScroll(env, win, dx, dy)
   local raw = (dy ~= 0) and dy or dx
   local s = stepSign(raw)
   if s ~= 0 and win.scrollBy then
-    win:scrollBy(-s, 0)
+    -- Wheel-up already scrolls toward lower columns. A mirrored view flips that
+    -- axis, so the same wheel direction has to move scroll the other way.
+    local dcol = (win._mirrorXPreview == true) and s or -s
+    win:scrollBy(dcol, 0)
   end
   return true
 end

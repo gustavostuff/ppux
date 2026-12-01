@@ -121,7 +121,17 @@ local function buildSaveReloadPersistenceScenario(harness, app, runner)
   return steps
 end
 
-local function buildDefaultActionDelayScenario()
+local function buildDefaultActionDelayScenario(_, app)
+  if app then
+    app.appEditState = app.appEditState or {}
+    if type(app.appEditState.romSha1) ~= "string" or app.appEditState.romSha1 == "" then
+      app.appEditState.romSha1 = "e2e-delay"
+    end
+    if app.taskbar and app.taskbar.updateLayout and app.canvas then
+      app.taskbar:updateLayout(app.canvas:getWidth(), app.canvas:getHeight())
+    end
+  end
+
   local steps = {
     pause("Start", 0.35),
     moveTo("Move to mode indicator", function(h)

@@ -71,7 +71,7 @@ function M.buildGeneralTabRows(modal)
   }
   rows[#rows + 1] = {
     id = "group_taskbar_by_kind",
-    label = "Group per kind",
+    label = "Group windows",
     buttonSpec = {
       id = "group_taskbar_by_kind_toggle",
       getText = function()

@@ -11,7 +11,7 @@ local TILE_BG = { 0, 0.56, 0 }
 local EDIT_BG = { 0.82, 0.64, 0.16 }
 
 function M.install(Taskbar, Helpers)
-  local function layout(self)
+  local function indicatorSize(self)
     local edit = self.app and self.app.mode == "edit"
     local label = edit and "Edit" or "Tile"
     local font = love.graphics.getFont()
@@ -19,6 +19,25 @@ function M.install(Taskbar, Helpers)
     local th = (font and font:getHeight()) or 0
     local bw = math.max(24, tw + PAD_X * 2)
     local bh = math.max(0, self.h - PAD_Y * 2)
+    return bw, bh, tw, th, label
+  end
+
+  function Taskbar:_modeIndicatorVisible()
+    return Helpers.appHasLoadedRom(self.app) == true
+  end
+
+  function Taskbar:_modeIndicatorWidth()
+    local bw = indicatorSize(self)
+    return bw
+  end
+
+  function Taskbar:_modeIndicatorRightPad()
+    return RIGHT_PAD
+  end
+
+  local function layout(self)
+    local bw, bh, tw, th, label = indicatorSize(self)
+    local edit = self.app and self.app.mode == "edit"
     local bx = math.floor(self.x + self.w - RIGHT_PAD - bw)
     local by = self.y + PAD_Y
     return {
@@ -35,6 +54,9 @@ function M.install(Taskbar, Helpers)
   end
 
   function Taskbar:_modeIndicatorContains(px, py)
+    if not self:_modeIndicatorVisible() then
+      return false
+    end
     local L = layout(self)
     return Helpers.pointInRect(px, py, L.x, L.y, L.w, L.h)
   end
@@ -56,6 +78,9 @@ function M.install(Taskbar, Helpers)
   end
 
   function Taskbar:_drawModeIndicator()
+    if not self:_modeIndicatorVisible() then
+      return
+    end
     local L = layout(self)
     love.graphics.setColor(L.bg[1], L.bg[2], L.bg[3], 1)
     love.graphics.rectangle("fill", L.x, L.y, L.w, L.h, RADIUS, RADIUS)

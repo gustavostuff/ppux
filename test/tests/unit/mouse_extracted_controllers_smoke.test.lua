@@ -196,6 +196,48 @@ describe("mouse extracted controllers (smoke)", function()
     expect(calls.focus).toBe(0)
   end)
 
+  it("inverts shift+wheel horizontal scroll while the window is mirrored on X", function()
+    ResolutionController.getScaledMouse = function()
+      return { x = 10, y = 22 }
+    end
+
+    local scrolled = {}
+    local win = {
+      scrollBy = function(_, dcol, drow)
+        scrolled[#scrolled + 1] = { dcol = dcol, drow = drow }
+      end,
+    }
+    local wm = {
+      getFocus = function() return win end,
+      windowAt = function() return win end,
+      setFocus = function() end,
+    }
+    local env = {
+      ctx = {
+        wm = function() return wm end,
+        getMode = function() return "tile" end,
+        app = {},
+      },
+      utils = {
+        ctrlDown = function() return false end,
+        altDown = function() return false end,
+        shiftDown = function() return true end,
+      },
+    }
+
+    expect(MouseWheelController.handleWheel(env, 0, 1)).toBe(true)
+    win._mirrorXPreview = true
+    expect(MouseWheelController.handleWheel(env, 0, 1)).toBe(true)
+    expect(MouseWheelController.handleWheel(env, 0, -1)).toBe(true)
+
+    expect(scrolled[1].dcol).toBe(-1)
+    expect(scrolled[1].drow).toBe(0)
+    expect(scrolled[2].dcol).toBe(1)
+    expect(scrolled[2].drow).toBe(0)
+    expect(scrolled[3].dcol).toBe(-1)
+    expect(scrolled[3].drow).toBe(0)
+  end)
+
   it("mouse_click_controller starts edit shape drag on shift-click in edit mode", function()
     local focused = nil
     local painting = nil
