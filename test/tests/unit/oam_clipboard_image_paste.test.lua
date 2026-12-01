@@ -64,7 +64,7 @@ describe("OAM animation OS clipboard image paste", function()
     local copy = KeyboardClipboardController.getActionAvailability(makeCtx(win), win, "copy")
 
     expect(paste.allowed).toBe(true)
-    expect(paste.oamOsImage).toBe(true)
+    expect(paste.spriteOsImage).toBe(true)
     expect(copy.allowed).toBe(false)
     expect(copy.reason).toBe("Cannot copy sprites in OAM animation windows")
     expect(reads).toBe(0)
@@ -146,34 +146,99 @@ describe("OAM animation OS clipboard image paste", function()
     expect(ctx.statusText).toBe("Clipboard is empty")
   end)
 
-  it("keeps PPU frame sprite paste blocked", function()
-    local reads = 0
-    local toast = nil
-    ClipboardNative.getImageData = function()
-      reads = reads + 1
-      return { id = "image" }
-    end
-    local win = {
+  local function makePpuSpriteWindow()
+    return {
       kind = "ppu_frame",
       layers = {
         {
           kind = "sprite",
-          items = { { id = "ppu-sprite" } },
+          items = {
+            { id = "ppu-sprite" },
+          },
         },
       },
       getActiveLayerIndex = function()
         return 1
       end,
     }
-    local ctx = makeCtx(win)
-    ctx.app.showToast = function(_, kind, text)
-      toast = kind .. ":" .. text
-    end
+  end
 
-    KeyboardClipboardController.performClipboardAction(ctx, win, "paste")
+  it("enables PPU frame sprite paste without reading the OS clipboard", function()
+    local reads = 0
+    ClipboardNative.getImageData = function()
+      reads = reads + 1
+      return nil, "no_image"
+    end
+    local win = makePpuSpriteWindow()
+    local paste = KeyboardClipboardController.getActionAvailability(makeCtx(win), win, "paste")
+    local copy = KeyboardClipboardController.getActionAvailability(makeCtx(win), win, "copy")
+
+    expect(paste.allowed).toBe(true)
+    expect(paste.spriteOsImage).toBe(true)
+    expect(copy.allowed).toBe(false)
+    expect(copy.reason).toBe("Cannot copy sprites in PPU frame windows")
     expect(reads).toBe(0)
-    expect(ctx.statusText).toBe("Cannot paste sprites in PPU frame windows")
-    expect(toast).toBe("warning:Cannot paste sprites in PPU frame windows")
+  end)
+
+  it("pastes a PPU frame sprite clipboard image through the same importer", function()
+    local image = { id = "ppu-clipboard-image" }
+    local calls = {}
+    ClipboardNative.getImageData = function()
+      return image
+    end
+    SpriteController.importSpriteImageData = function(app, img, win)
+      calls[#calls + 1] = { app = app, img = img, win = win }
+      return true
+    end
+    local win = makePpuSpriteWindow()
+    local ctx = makeCtx(win)
+
+    expect(KeyboardClipboardController.performClipboardAction(ctx, win, "paste")).toBe(true)
+    expect(#calls).toBe(1)
+    expect(calls[1].img).toBe(image)
+    expect(calls[1].win).toBe(win)
+    expect(calls[1].app).toBe(ctx.app)
+    expect(win.layers[1].items[1].id).toBe("ppu-sprite")
+  end)
+
+  it("leaves PPU frame sprites unchanged when the clipboard has no image", function()
+    local calls = 0
+    ClipboardNative.getImageData = function()
+      return nil, "no_image"
+    end
+    SpriteController.importSpriteImageData = function()
+      calls = calls + 1
+      return true
+    end
+    local win = makePpuSpriteWindow()
+    local ctx = makeCtx(win)
+
+    expect(KeyboardClipboardController.performClipboardAction(ctx, win, "paste")).toBe(true)
+    expect(calls).toBe(0)
+    expect(ctx.statusText).toBe("No image on the clipboard")
+    expect(win.layers[1].items[1].id).toBe("ppu-sprite")
+  end)
+
+  it("accepts Ctrl+V on a PPU frame sprite layer in edit mode", function()
+    local reads = 0
+    ClipboardNative.getImageData = function()
+      reads = reads + 1
+      return nil, "no_image"
+    end
+    local win = makePpuSpriteWindow()
+    local ctx = makeCtx(win)
+    ctx.getMode = function()
+      return "edit"
+    end
+    local utils = {
+      ctrlDown = function() return true end,
+      shiftDown = function() return false end,
+      altDown = function() return false end,
+    }
+
+    expect(KeyboardClipboardController.handlePasteSelection(ctx, utils, "v", win)).toBe(true)
+    expect(reads).toBe(1)
+    expect(ctx.statusText).toBe("No image on the clipboard")
   end)
 
   it("accepts Ctrl+V on an OAM window in edit mode", function()

@@ -693,7 +693,7 @@ local function buildClipboardMatrixScenario(harness, app, runner)
     assert(tostring(currentHarness:getStatusText() or "") ~= "", "expected status feedback after blocked OAM paste")
   end)
 
-  steps[#steps + 1] = call("Attempt restricted paste on PPU sprite layer", function(_, currentApp, currentRunner)
+  steps[#steps + 1] = call("Attempt OS image paste on PPU sprite layer", function(_, currentApp, currentRunner)
     local ppu = assert(currentRunner.ppuFixtureWin, "expected PPU fixture window")
     currentApp.wm:setFocus(ppu)
     if ppu.getSpriteLayers then
@@ -702,7 +702,7 @@ local function buildClipboardMatrixScenario(harness, app, runner)
         ppu:addLayer({ kind = "sprite", mode = "8x8", items = {}, name = "Sprite Layer" })
         spriteLayers = ppu:getSpriteLayers() or {}
       end
-      local info = assert(spriteLayers[1], "expected PPU sprite layer for restriction check")
+      local info = assert(spriteLayers[1], "expected PPU sprite layer for image paste")
       if ppu.setActiveLayerIndex then
         ppu:setActiveLayerIndex(info.index)
       else
@@ -711,9 +711,9 @@ local function buildClipboardMatrixScenario(harness, app, runner)
       currentRunner.ppuSpriteLayerIndex = info.index
     end
   end)
-  steps[#steps + 1] = keyPress("Paste on PPU sprite layer (should block)", "v", { "lctrl" })
-  steps[#steps + 1] = call("Assert PPU sprite-layer paste restriction", function(currentHarness)
-    assert(tostring(currentHarness:getStatusText() or "") ~= "", "expected status feedback after blocked PPU paste")
+  steps[#steps + 1] = keyPress("Paste on PPU sprite layer (OS image)", "v", { "lctrl" })
+  steps[#steps + 1] = call("Assert PPU sprite-layer image paste reports status", function(currentHarness)
+    assert(tostring(currentHarness:getStatusText() or "") ~= "", "expected status feedback after PPU sprite image paste")
   end)
 
   steps[#steps + 1] = call("Prepare CHR->CHR clipboard assertions", function(_, currentApp, currentRunner)

@@ -1044,14 +1044,20 @@ local function getActiveLayer(focus, opts)
   return layerIndex, layer
 end
 
+local function usesSpriteOsImagePaste(focus, layer)
+  return layer
+    and layer.kind == "sprite"
+    and (WindowCaps.isOamAnimation(focus) or WindowCaps.isPpuFrame(focus))
+end
+
 local function restrictionMessage(action, focus, layer)
   if not (focus and layer and layer.kind == "sprite") then
     return nil
   end
+  if action == "paste" and usesSpriteOsImagePaste(focus, layer) then
+    return nil
+  end
   if WindowCaps.isOamAnimation(focus) then
-    if action == "paste" then
-      return nil
-    end
     if action == "copy" then
       return "Cannot copy sprites in OAM animation windows"
     end
@@ -1066,9 +1072,6 @@ local function restrictionMessage(action, focus, layer)
     end
     if action == "cut" then
       return "Cannot cut sprites in PPU frame windows"
-    end
-    if action == "paste" then
-      return "Cannot paste sprites in PPU frame windows"
     end
     return "Clipboard is disabled for sprite layers in PPU frame windows"
   end
@@ -1123,8 +1126,8 @@ function M.getActionAvailability(ctx, focus, action, opts)
   end
 
   if action == "paste" then
-    if WindowCaps.isOamAnimation(focus) and layer.kind == "sprite" then
-      return { allowed = true, layerIndex = layerIndex, layer = layer, oamOsImage = true }
+    if usesSpriteOsImagePaste(focus, layer) then
+      return { allowed = true, layerIndex = layerIndex, layer = layer, spriteOsImage = true }
     end
     if WindowCaps.isPpuFrame(focus) and layer.kind == "tile" and layer.attrMode ~= true then
       return { allowed = true, layerIndex = layerIndex, layer = layer, ppuNametableOsImage = true }
@@ -1298,7 +1301,7 @@ local function pastePpuNametableClipboardImage(ctx, focus, layerIndex)
   return true
 end
 
-local function pasteOamClipboardImage(ctx, focus)
+local function pasteSpriteClipboardImage(ctx, focus)
   local ClipboardNative = require("utils.ppux_clipboard_native")
   local img, err = ClipboardNative.getImageData()
   if not img then
@@ -1330,8 +1333,8 @@ local function doPaste(ctx, focus, opts)
     return true
   end
 
-  if avail.oamOsImage then
-    return pasteOamClipboardImage(ctx, focus)
+  if avail.spriteOsImage then
+    return pasteSpriteClipboardImage(ctx, focus)
   end
 
   local layerIndex = avail.layerIndex
@@ -1570,13 +1573,16 @@ function M.handlePasteSelection(ctx, utils, key, focus)
   if (utils.altDown and utils.altDown()) or (utils.shiftDown and utils.shiftDown()) then return false end
   if ctx.getMode() == "edit" then
     local sketchPaste = WindowCaps.isSketchCanvas(focus) and not WindowCaps.isSketchReflectNametable(focus)
-    local oamPaste = WindowCaps.isOamAnimation(focus)
-    local ppuNametablePaste = false
-    if WindowCaps.isPpuFrame(focus) and focus.layers and type(focus.getActiveLayerIndex) == "function" then
-      local activeLayer = focus.layers[focus:getActiveLayerIndex()]
-      ppuNametablePaste = activeLayer and activeLayer.kind == "tile" and activeLayer.attrMode ~= true
+    local activeLayer = nil
+    if focus and focus.layers and type(focus.getActiveLayerIndex) == "function" then
+      activeLayer = focus.layers[focus:getActiveLayerIndex()]
     end
-    if not sketchPaste and not oamPaste and not ppuNametablePaste then
+    local spriteOsPaste = WindowCaps.isOamAnimation(focus) or usesSpriteOsImagePaste(focus, activeLayer)
+    local ppuNametablePaste = WindowCaps.isPpuFrame(focus)
+      and activeLayer
+      and activeLayer.kind == "tile"
+      and activeLayer.attrMode ~= true
+    if not sketchPaste and not spriteOsPaste and not ppuNametablePaste then
       return false
     end
   end

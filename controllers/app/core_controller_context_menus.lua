@@ -460,7 +460,7 @@ end
 function AppCoreController:_appendPasteContextMenuItem(items, context)
   -- Paste is intentionally scoped to art/tile context menus (PPU/select-in-CHR/CHR bank).
   -- Palette-link and OAM-empty-space menus keep their existing specialized options only.
-  -- OAM Ctrl+V / toolbar paste reads an OS image and is not this in-app clipboard row.
+  -- OAM and PPU frame sprite Ctrl+V / toolbar paste read an OS image and are not this in-app clipboard row.
   if type(items) ~= "table" then
     return items
   end
@@ -484,7 +484,7 @@ function AppCoreController:_appendPasteContextMenuItem(items, context)
     "paste",
     { layerIndex = context.layerIndex }
   )
-  if availability and availability.oamOsImage then
+  if availability and availability.spriteOsImage then
     return items
   end
   -- PPU nametable paste can read an OS image, so the row stays available
