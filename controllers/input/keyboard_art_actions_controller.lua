@@ -108,6 +108,95 @@ local function rotateTileWithSync(tile, direction, app, state, tilesPool, source
   return rotatedThisTile, targets
 end
 
+local function rotateSelectedSpritePalettes(ctx, focus, layer, direction, app, state, tilesPool, undoRedo)
+  local SpriteController = require("controllers.sprite.sprite_controller")
+  local selected = SpriteController.getSelectedSpriteIndices(layer)
+  if (#selected == 0) and type(layer.selectedSpriteIndex) == "number" then
+    selected = { layer.selectedSpriteIndex }
+  end
+  if #selected == 0 then
+    return false
+  end
+
+  if undoRedo then
+    undoRedo:startPaintEvent()
+  end
+
+  local Hydration = require("controllers.sprite.hydration_controller")
+  local mode = layer.mode or "8x8"
+  local items = layer.items or {}
+  local seen = {}
+  local success = false
+  local spriteCount = 0
+
+  local function tileKey(tile)
+    if not tile then
+      return nil
+    end
+    if type(tile._bankIndex) == "number" and type(tile.index) == "number" then
+      return string.format("%d:%d", tile._bankIndex, tile.index)
+    end
+    return tostring(tile)
+  end
+
+  local function rotateRef(tile)
+    local key = tileKey(tile)
+    if not key then
+      return false, false
+    end
+    if seen[key] then
+      return false, true
+    end
+    seen[key] = true
+    local rotated = rotateTileWithSync(tile, direction, app, state, tilesPool, focus, undoRedo)
+    return rotated == true, true
+  end
+
+  for _, idx in ipairs(selected) do
+    local sprite = items[idx]
+    if sprite and sprite.removed ~= true then
+      local topRef = sprite.topRef
+      local botRef = sprite.botRef
+      local needsHydration = (mode == "8x16" and not (topRef and botRef)) or (mode ~= "8x16" and not topRef)
+      if needsHydration and tilesPool then
+        Hydration.ensureTileRefsForSpriteItem(sprite, mode, tilesPool, state, layer)
+        topRef = sprite.topRef or topRef
+        botRef = sprite.botRef or botRef
+      end
+
+      local didTop, hadTop = rotateRef(topRef)
+      local didBot, hadBot = false, false
+      if mode == "8x16" or botRef then
+        didBot, hadBot = rotateRef(botRef)
+      end
+      if didTop or didBot then
+        success = true
+      end
+      if hadTop or hadBot then
+        spriteCount = spriteCount + 1
+      end
+    end
+  end
+
+  if success then
+    if undoRedo then
+      undoRedo:finishPaintEvent()
+    end
+    local dirText = (direction == 1) and "right" or "left"
+    if spriteCount > 1 then
+      StatusHelpers.setStatus(ctx, string.format("Rotated sprite palette values %s on %d sprites", dirText, spriteCount))
+    else
+      StatusHelpers.setStatus(ctx, string.format("Rotated sprite palette values %s", dirText))
+    end
+    return true
+  end
+
+  if undoRedo then
+    undoRedo:cancelPaintEvent()
+  end
+  return false
+end
+
 function M.handlePixelOffset(ctx, utils, key, focus)
   return TileSpriteOffsetController.handleKey(key, focus, ctx, utils)
 end
@@ -117,18 +206,25 @@ function M.handleTileRotation(ctx, utils, key, focus)
   if key ~= "left" and key ~= "right" then return false end
   if not focus then return false end
 
-  local col, row, layerIndex = focus:getSelected()
-  if not (layerIndex or (col and row)) then return false end
-  layerIndex = layerIndex or (focus.getActiveLayerIndex and focus:getActiveLayerIndex()) or 1
-
   local direction = (key == "right") and 1 or -1
-  local success = false
-  local rotatedUnitsCount = 0
-
   local app = ctx.app
   local state = app and app.appEditState
   local tilesPool = state and state.tilesPool or {}
   local undoRedo = app and app.undoRedo
+
+  local activeLayerIndex = focus.getActiveLayerIndex and focus:getActiveLayerIndex()
+  local activeLayer = focus.layers and activeLayerIndex and focus.layers[activeLayerIndex]
+  if activeLayer and activeLayer.kind == "sprite" then
+    return rotateSelectedSpritePalettes(ctx, focus, activeLayer, direction, app, state, tilesPool, undoRedo)
+  end
+
+  if not focus.getSelected then return false end
+  local col, row, layerIndex = focus:getSelected()
+  if not (layerIndex or (col and row)) then return false end
+  layerIndex = layerIndex or activeLayerIndex or 1
+
+  local success = false
+  local rotatedUnitsCount = 0
   if undoRedo then
     undoRedo:startPaintEvent()
   end

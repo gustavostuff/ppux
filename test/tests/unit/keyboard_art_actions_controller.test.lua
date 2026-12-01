@@ -207,6 +207,199 @@ describe("keyboard_art_actions_controller.lua", function()
     expect(statusMessages[#statusMessages]).toBe("Rotated tile palette values left")
   end)
 
+  local function makeRotatingTile(bank, index, label, rotated)
+    local pixels = {}
+    for i = 1, 64 do
+      pixels[i] = 0
+    end
+    return {
+      _bankIndex = bank,
+      index = index,
+      pixels = pixels,
+      rotatePaletteValues = function(_, direction)
+        rotated[#rotated + 1] = { tile = label, dir = direction }
+        return true
+      end,
+    }
+  end
+
+  local function makeSpriteRotationCtx(pool)
+    return {
+      setStatus = function(text)
+        statusMessages[#statusMessages + 1] = text
+      end,
+      app = {
+        appEditState = {
+          tilesPool = pool,
+        },
+      },
+    }
+  end
+
+  it("rotates both halves of a selected 8x16 sprite", function()
+    local rotated = {}
+    local topTile = makeRotatingTile(1, 8, "top", rotated)
+    local bottomTile = makeRotatingTile(1, 9, "bottom", rotated)
+    local layer = {
+      kind = "sprite",
+      mode = "8x16",
+      selectedSpriteIndex = 1,
+      multiSpriteSelection = { [1] = true },
+      items = {
+        {
+          bank = 1,
+          tile = 8,
+          tileBelow = 9,
+          topRef = topTile,
+          botRef = bottomTile,
+        },
+      },
+    }
+    local focus = {
+      kind = "ppu_frame",
+      layers = { layer },
+      getActiveLayerIndex = function() return 1 end,
+      getSelected = function() return nil end,
+    }
+
+    local handled = KeyboardArtActionsController.handleTileRotation(makeSpriteRotationCtx({
+      [1] = { [8] = topTile, [9] = bottomTile },
+    }), {
+      shiftDown = function() return true end,
+    }, "right", focus)
+
+    expect(handled).toBeTruthy()
+    expect(#rotated).toBe(2)
+    expect(rotated[1].tile).toBe("top")
+    expect(rotated[1].dir).toBe(1)
+    expect(rotated[2].tile).toBe("bottom")
+    expect(rotated[2].dir).toBe(1)
+    expect(statusMessages[#statusMessages]).toBe("Rotated sprite palette values right")
+  end)
+
+  it("hydrates a missing 8x16 bottom half before shifting colors", function()
+    local rotated = {}
+    local topTile = makeRotatingTile(1, 4, "top", rotated)
+    local bottomTile = makeRotatingTile(1, 5, "bottom", rotated)
+    local sprite = {
+      bank = 1,
+      tile = 4,
+      tileBelow = 5,
+    }
+    local layer = {
+      kind = "sprite",
+      mode = "8x16",
+      selectedSpriteIndex = 1,
+      items = { sprite },
+    }
+    local focus = {
+      kind = "oam_animation",
+      layers = { layer },
+      getActiveLayerIndex = function() return 1 end,
+    }
+
+    local handled = KeyboardArtActionsController.handleTileRotation(makeSpriteRotationCtx({
+      [1] = { [4] = topTile, [5] = bottomTile },
+    }), {
+      shiftDown = function() return true end,
+    }, "left", focus)
+
+    expect(handled).toBeTruthy()
+    expect(sprite.topRef).toBe(topTile)
+    expect(sprite.botRef).toBe(bottomTile)
+    expect(#rotated).toBe(2)
+    expect(rotated[1].tile).toBe("top")
+    expect(rotated[2].tile).toBe("bottom")
+    expect(statusMessages[#statusMessages]).toBe("Rotated sprite palette values left")
+  end)
+
+  it("rotates a shared 8x16 pair only once when several sprites use it", function()
+    local rotated = {}
+    local topTile = makeRotatingTile(1, 2, "top", rotated)
+    local bottomTile = makeRotatingTile(1, 3, "bottom", rotated)
+    local function sprite()
+      return {
+        topRef = topTile,
+        botRef = bottomTile,
+      }
+    end
+    local layer = {
+      kind = "sprite",
+      mode = "8x16",
+      multiSpriteSelection = { [1] = true, [2] = true },
+      items = { sprite(), sprite() },
+    }
+    local focus = {
+      kind = "animation",
+      layers = { layer },
+      getActiveLayerIndex = function() return 1 end,
+    }
+
+    local handled = KeyboardArtActionsController.handleTileRotation(makeSpriteRotationCtx({
+      [1] = { [2] = topTile, [3] = bottomTile },
+    }), {
+      shiftDown = function() return true end,
+    }, "right", focus)
+
+    expect(handled).toBeTruthy()
+    expect(#rotated).toBe(2)
+    expect(statusMessages[#statusMessages]).toBe("Rotated sprite palette values right on 2 sprites")
+  end)
+
+  it("rotates the tile of a selected 8x8 sprite", function()
+    local rotated = {}
+    local topTile = makeRotatingTile(1, 12, "top", rotated)
+    local layer = {
+      kind = "sprite",
+      mode = "8x8",
+      selectedSpriteIndex = 1,
+      items = {
+        { topRef = topTile },
+      },
+    }
+    local focus = {
+      kind = "ppu_frame",
+      layers = { layer },
+      getActiveLayerIndex = function() return 1 end,
+      getSelected = function() return nil end,
+    }
+
+    local handled = KeyboardArtActionsController.handleTileRotation(makeSpriteRotationCtx({
+      [1] = { [12] = topTile },
+    }), {
+      shiftDown = function() return true end,
+    }, "right", focus)
+
+    expect(handled).toBeTruthy()
+    expect(#rotated).toBe(1)
+    expect(rotated[1].tile).toBe("top")
+    expect(statusMessages[#statusMessages]).toBe("Rotated sprite palette values right")
+  end)
+
+  it("does not shift sprite colors when no sprite is selected", function()
+    local rotated = {}
+    local topTile = makeRotatingTile(1, 1, "top", rotated)
+    local layer = {
+      kind = "sprite",
+      mode = "8x16",
+      items = {
+        { topRef = topTile, botRef = makeRotatingTile(1, 2, "bottom", rotated) },
+      },
+    }
+    local focus = {
+      kind = "ppu_frame",
+      layers = { layer },
+      getActiveLayerIndex = function() return 1 end,
+    }
+
+    local handled = KeyboardArtActionsController.handleTileRotation(makeSpriteRotationCtx({}), {
+      shiftDown = function() return true end,
+    }, "left", focus)
+
+    expect(handled).toBe(false)
+    expect(#rotated).toBe(0)
+  end)
+
   it("assigns sprite palette numbers and syncs shared OAM state", function()
     local syncCalls = {}
     local romWrites = {}
