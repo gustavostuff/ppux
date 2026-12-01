@@ -613,7 +613,7 @@ function M.getSelectedTileCells(win, layerIdx, fallbackCol, fallbackRow)
     end)
   end
 
-  if #cells == 0 and fallbackCol and fallbackRow then
+  if #cells == 0 and type(fallbackCol) == "number" and type(fallbackRow) == "number" then
     cells[1] = {
       col = fallbackCol,
       row = fallbackRow,
@@ -1288,7 +1288,7 @@ function M.updateTileMarquee(x, y)
   tileMarquee.currentX = x
   tileMarquee.currentY = y
   local col, row = toGridCoordsClamped(tileMarquee.win, x, y)
-  if col and row then
+  if type(col) == "number" and type(row) == "number" then
     tileMarquee.currentCol = col
     tileMarquee.currentRow = row
     applyTileMarqueeSelection(
@@ -1318,12 +1318,12 @@ function M.finishTileMarquee(x, y)
   local endRow = m.currentRow
   if x and y then
     local col, row = toGridCoordsClamped(win, x, y)
-    if col and row then
+    if type(col) == "number" and type(row) == "number" then
       endCol = col
       endRow = row
     end
   end
-  if not (endCol and endRow) then return false end
+  if type(endCol) ~= "number" or type(endRow) ~= "number" then return false end
 
   return applyTileMarqueeSelection(win, layerIdx, m.startCol, m.startRow, endCol, endRow)
 end

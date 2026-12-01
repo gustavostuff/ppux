@@ -278,11 +278,14 @@ function M.logicalIndexForTileRef(layer, tileRef, fallbackBank, fallbackPage)
 
   for logicalIndex = 0, 255 do
     local entry = map[logicalIndex]
-    if entry
-      and entry.bank == bank
-      and entry.page == page
-      and entry.tileByte == tileByte then
-      return logicalIndex, nil
+    if entry and entry.bank == bank then
+      local sameChr = entry.tileIndex == tileIndex
+      if not sameChr and entry.tileIndex == nil then
+        sameChr = entry.page == page and entry.tileByte == tileByte
+      end
+      if sameChr then
+        return logicalIndex, nil
+      end
     end
   end
 

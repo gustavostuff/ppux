@@ -5,6 +5,7 @@ local GameArtController = require("controllers.game_art.game_art_controller")
 local BankCanvasSupport = require("controllers.chr.bank_canvas_support")
 local StatusHelpers = require("utils.status_helpers")
 local SketchCanvasPackController = require("controllers.game_art.sketch_canvas_pack_controller")
+local PatternTableMapping = require("utils.pattern_table_mapping")
 
 local M = {}
 
@@ -274,6 +275,73 @@ local function materializeClipboardTileItem(data, item, layerIndex)
   return item
 end
 
+local function mapEntryShowsTile(entry, item)
+  if not (entry and item) then
+    return false
+  end
+  local bank = tonumber(item._bankIndex)
+  local index = tonumber(item.index)
+  if bank == nil or index == nil then
+    return false
+  end
+  return entry.bank == bank and entry.tileIndex == index
+end
+
+--- Nametable byte that shows `item`. Keep `storedByte` when it already resolves to that CHR
+--- so duplicate slots stay put. Otherwise use the pattern-table slot for the visible tile.
+--- A bare `or nil` would drop byte 0, and index % 256 can be another bank's pattern.
+local function nametableByteForItem(layer, item, storedByte)
+  local byte = (type(storedByte) == "number") and storedByte or nil
+  if not (layer and item and type(item.index) == "number" and type(item._bankIndex) == "number") then
+    return byte
+  end
+  if layer._runtimePatternTableRefLayer == true then
+    return byte
+  end
+  local map = select(1, PatternTableMapping.getMapForLayer(layer))
+  if byte ~= nil and map and mapEntryShowsTile(map[byte], item) then
+    return byte
+  end
+  local logical = select(1, PatternTableMapping.logicalIndexForTileRef(layer, item))
+  if type(logical) == "number" then
+    return logical
+  end
+  return byte
+end
+
+local function capturedNametableByte(win, layer, idx, item)
+  if layer and layer._runtimePatternTableRefLayer == true then
+    local byCell = layer._runtimePatternTableLogicalByCell
+    local logical = byCell and byCell[idx]
+    if type(logical) == "number" then
+      return logical
+    end
+  end
+  local stored = nil
+  if win and win.nametableBytes and type(win.nametableBytes[idx]) == "number" then
+    stored = win.nametableBytes[idx]
+  end
+  return nametableByteForItem(layer, item, stored)
+end
+
+local function pasteNametableTarget(focus, layer, layerIndex)
+  if layer and layer._runtimePatternTableRefLayer == true then
+    local targetIndex = tonumber(layer._runtimePatternTableRefTargetLayerIndex)
+    local target = targetIndex and focus.layers and focus.layers[targetIndex]
+    if target and target.kind == "tile" and target._runtimePatternTableRefLayer ~= true then
+      return target, targetIndex
+    end
+  end
+  return layer, layerIndex
+end
+
+local function hasTileClipboardPayload(data)
+  return type(data) == "table"
+    and data.kind == "tile"
+    and type(data.entries) == "table"
+    and #data.entries > 0
+end
+
 local function captureTileClipboard(win, layer, layerIndex)
   if not (win and isTileClipboardLayer(win, layer)) then return nil end
 
@@ -329,7 +397,7 @@ local function captureTileClipboard(win, layer, layerIndex)
           col = col,
           row = row,
           item = item,
-          byte = (captureNtByte and win.nametableBytes[idx]) or nil,
+          byte = captureNtByte and capturedNametableByte(win, layer, idx, item) or nil,
         }
         minCol = math.min(minCol, col)
         minRow = math.min(minRow, row)
@@ -822,24 +890,32 @@ local function pasteTileClipboard(ctx, focus, layer, layerIndex, data, opts)
     local row = anchorRow + (entry.offsetRow or 0)
     if col >= 0 and col < cols and row >= 0 and row < rows then
       local applied = false
-      if usesNametableByteClipboard(focus) and entry.byte ~= nil then
-        local idx = (row * cols + col) + 1
-        local beforeByte = focus.nametableBytes and focus.nametableBytes[idx] or nil
-        focus:setNametableByteAt(col, row, entry.byte, tilesPool, layerIndex)
-        applied = true
-        if undoRedo and beforeByte ~= entry.byte then
-          undoPpuChanges[#undoPpuChanges + 1] = {
-            win = focus,
-            layerIndex = layerIndex,
-            col = col,
-            row = row,
-            before = beforeByte,
-            after = entry.byte,
-            isNametableByte = true,
-            tilesPool = tilesPool,
-          }
+      if usesNametableByteClipboard(focus) then
+        local pasteLayer, pasteLayerIndex = pasteNametableTarget(focus, layer, layerIndex)
+        local byte = nametableByteForItem(pasteLayer, entry.item, entry.byte)
+        if type(byte) == "number" then
+          local idx = (row * cols + col) + 1
+          local beforeByte = nil
+          if focus.nametableBytes and type(focus.nametableBytes[idx]) == "number" then
+            beforeByte = focus.nametableBytes[idx]
+          end
+          focus:setNametableByteAt(col, row, byte, tilesPool, pasteLayerIndex)
+          applied = true
+          if undoRedo and beforeByte ~= byte then
+            undoPpuChanges[#undoPpuChanges + 1] = {
+              win = focus,
+              layerIndex = pasteLayerIndex,
+              col = col,
+              row = row,
+              before = beforeByte,
+              after = byte,
+              isNametableByte = true,
+              tilesPool = tilesPool,
+            }
+          end
         end
-      elseif WindowCaps.isChrLike(focus) then
+      end
+      if not applied and WindowCaps.isChrLike(focus) then
         local srcItem = materializeClipboardTileItem(data, entry.item, layerIndex)
         local dstItem = nil
         if focus.get then
@@ -853,7 +929,7 @@ local function pasteTileClipboard(ctx, focus, layer, layerIndex, data, opts)
           end
           syncChrTileMutation(dstItem, ctx and ctx.app or nil)
         end
-      elseif focus.set then
+      elseif not applied and focus.set then
         local beforeItem = focus.get and focus:get(col, row, layerIndex) or nil
         stageTileUndoCell(col, row, beforeItem)
         focus:set(col, row, materializeClipboardTileItem(data, entry.item, layerIndex), layerIndex)
@@ -1339,7 +1415,10 @@ local function doPaste(ctx, focus, opts)
 
   local layerIndex = avail.layerIndex
   local layer = avail.layer
-  if avail.ppuNametableOsImage then
+  -- A copied tile is placed by its pattern-table slot. An OS image is painted into the
+  -- cell's existing CHR only when no tile has been copied. The blank nametable tile is
+  -- one shared pattern, so an image would replace that CHR in every empty cell.
+  if avail.ppuNametableOsImage and not hasTileClipboardPayload(clipboard) then
     if pastePpuNametableClipboardImage(ctx, focus, layerIndex) then
       return true
     end

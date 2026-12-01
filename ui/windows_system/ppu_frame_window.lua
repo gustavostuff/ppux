@@ -725,7 +725,8 @@ local function tileToByte(tile, layer)
   if logicalIndex ~= nil then
     return logicalIndex
   end
-  return tile.index % 256
+  -- index % 256 is a different bank's CHR when the pattern table is not identity.
+  return nil
 end
 
 ----------------------------------------------------------------
