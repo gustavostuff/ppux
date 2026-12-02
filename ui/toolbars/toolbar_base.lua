@@ -238,9 +238,25 @@ function ToolbarBase:_getToolbarHeight(fallbackHeight)
   return rowHeight * rowCount
 end
 
+-- Y for a window-attached strip: just above the title bar, or just below it when
+-- the above slot would enter the app top bar. Never on top of the title bar.
+local function attachedToolbarY(headerY, headerH, toolbarH, minY)
+  local gap = TOOLBAR_OUTSIDE_GAP
+  local aboveY = math.floor(headerY - toolbarH - gap)
+  local headerBottom = math.floor(headerY + headerH)
+  if aboveY >= minY then
+    return aboveY
+  end
+  local belowY = headerBottom + gap
+  if belowY < minY and minY >= headerBottom then
+    return minY
+  end
+  return belowY
+end
+
 -- Update toolbar position based on window header.
--- Specialized toolbars sit above the header; when that would leave the usable
--- workspace, clamp Y/X so the strip stays visible (app top bar + 4px inset).
+-- Specialized toolbars sit above the title bar. When that would run into the app
+-- top bar, they move below the title bar instead of covering its buttons.
 -- Header toolbars (right-aligned) override this method.
 function ToolbarBase:updatePosition()
   if not self.window then
@@ -293,13 +309,12 @@ function ToolbarBase:updatePosition()
   self._verticalReserveW = nil
   self.rowHeight = self:_getRowHeight(hh)
   self.h = self:_getToolbarHeight(hh)
-  local preferredY = math.floor(hy - self.h - 1)
   -- Without an app (unit mocks), do not invent a top-bar floor.
   local minY = 0
   if app then
     minY = AppTopToolbarController.getContentOffsetY(app) + TOOLBAR_OUTSIDE_GAP
   end
-  self.y = math.max(preferredY, minY)
+  self.y = attachedToolbarY(hy, hh, self.h, minY)
   self:_layoutButtons()
   self:_clampAttachedToolbarHorizontally(app)
 end
@@ -575,8 +590,7 @@ function ToolbarBase:_layoutButtons()
 end
 
 -- Check if a point is inside the toolbar chrome (full strip bounds, matching draw).
--- Uses the whole bar so hover/clicks cannot fall through gaps onto window content
--- (especially when the strip is Y-clamped over the header/content).
+-- Uses the whole bar so hover/clicks cannot fall through gaps onto window content.
 function ToolbarBase:contains(px, py)
   if not self.visible then return false end
 

@@ -1299,7 +1299,6 @@ local function drawCrtLensVisualizerWindow(app, w, wm)
 
   w:drawScrollBars(isFocused)
 
-  -- Header first so a clamped specialized toolbar (overlapping the title bar) stays on top.
   w:drawHeader(isFocused)
 
   if w.specializedToolbar
@@ -1339,7 +1338,6 @@ local function drawCrtLensWindowChromeOnly(app, w, wm)
 
   w:drawScrollBars(isFocused)
 
-  -- Header first so a clamped specialized toolbar (overlapping the title bar) stays on top.
   w:drawHeader(isFocused)
 
   if w.specializedToolbar
@@ -1569,7 +1567,6 @@ drawNormalWindow = function(app, w, wm)
   w:drawBorder(isFocused)
   w:drawScrollBars(isFocused)
 
-  -- Header first so a clamped specialized toolbar (overlapping the title bar) stays on top.
   w:drawHeader(isFocused)
 
   if w.specializedToolbar

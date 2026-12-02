@@ -1,6 +1,6 @@
--- E2E: dragging a focused window no longer flips the specialized toolbar to
--- bottom/left/right. It stays a top strip and moves (Y under the app bar, X
--- inside the canvas) so it stays visible.
+-- E2E: dragging a focused window keeps the specialized toolbar a horizontal
+-- strip. It sits above the title bar, or below it when the app top bar is in
+-- the way, and never covers the title buttons. X stays inside the canvas.
 
 local E2EHarness = require("test.e2e_harness")
 local ToolbarAuto = require("test.e2e_visible.scenarios.toolbar_auto_placement_helpers")

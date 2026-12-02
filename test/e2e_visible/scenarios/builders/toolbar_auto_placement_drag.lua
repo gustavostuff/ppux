@@ -1,5 +1,6 @@
 -- Visible E2E: drag CHR around canvas edges that used to flip the specialized toolbar
--- to top/bottom/left/right. It now stays a horizontal top strip and moves (Y/X clamp)
+-- to the window bottom or a side strip. It stays horizontal, above the title bar
+-- or just below it when the app top bar is in the way (Y/X clamp).
 -- so it stays visible.
 
 local P = require("test.e2e_visible.scenarios.prelude")

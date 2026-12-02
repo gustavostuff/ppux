@@ -71,6 +71,80 @@ describe("toolbar_base.lua - button activation", function()
   end)
 end)
 
+describe("toolbar_base.lua - title bar clearance", function()
+  local previousCtx
+
+  local function withTopBar(totalH)
+    previousCtx = rawget(_G, "ctx")
+    _G.ctx = {
+      app = {
+        _appTopToolbarLayout = { totalH = totalH },
+      },
+    }
+  end
+
+  local function restoreCtx()
+    _G.ctx = previousCtx
+  end
+
+  local function overlaps(ay, ah, by, bh)
+    return ay < (by + bh) and by < (ay + ah)
+  end
+
+  local function makeToolbar(headerY, headerH)
+    local win = {
+      getHeaderRect = function()
+        return 40, headerY, 200, headerH
+      end,
+    }
+    local toolbar = ToolbarBase.new(win, { h = headerH })
+    toolbar.windowController = {
+      getFocus = function()
+        return win
+      end,
+    }
+    toolbar:addButton({
+      getWidth = function() return headerH end,
+      getHeight = function() return headerH end,
+    }, function() end, "Tool")
+    return toolbar
+  end
+
+  it("keeps the strip above the title bar when that slot clears the app top bar", function()
+    withTopBar(40)
+    local toolbar = makeToolbar(80, 16)
+    toolbar:updatePosition()
+    restoreCtx()
+
+    expect(toolbar.y).toBe(80 - 16 - 1)
+    expect(overlaps(toolbar.y, toolbar.h, 80, 16)).toBe(false)
+  end)
+
+  it("moves the strip below the title bar instead of covering its buttons", function()
+    withTopBar(40)
+    local headerY, headerH = 40, 16
+    local toolbar = makeToolbar(headerY, headerH)
+    toolbar:updatePosition()
+    restoreCtx()
+
+    expect(toolbar.y).toBe(headerY + headerH + 1)
+    expect(overlaps(toolbar.y, toolbar.h, headerY, headerH)).toBe(false)
+    local button = toolbar.buttons[1]
+    expect(overlaps(button.y, button.h, headerY, headerH)).toBe(false)
+  end)
+
+  it("stays below a title bar that is tucked under the app top bar", function()
+    withTopBar(40)
+    local headerY, headerH = 8, 16
+    local toolbar = makeToolbar(headerY, headerH)
+    toolbar:updatePosition()
+    restoreCtx()
+
+    expect(toolbar.y).toBe(41)
+    expect(overlaps(toolbar.y, toolbar.h, headerY, headerH)).toBe(false)
+  end)
+end)
+
 describe("mouse_input.lua - ROM palette link handle left click", function()
   local MouseInput = require("controllers.input.mouse_input")
   local MouseWindowChromeController = require("controllers.input.mouse_window_chrome_controller")

@@ -1,6 +1,7 @@
 -- Shared asserts for window-attached specialized toolbars.
--- Always a horizontal top strip (never left/right/bottom). If that would leave
--- the workspace, the strip moves: Y clamps under the app top bar, X inside the canvas.
+-- Always a horizontal strip (never a left/right side strip, never under the window).
+-- It sits just above the title bar, or just below it when the above slot would
+-- enter the app top bar. It never covers the title bar. X stays inside the canvas.
 
 local AppTopToolbarController = require("controllers.app.app_top_toolbar_controller")
 
@@ -46,25 +47,35 @@ function M.assertSpecializedToolbarMatchesTopClamp(win, app)
   assert((win._toolbarInsetTop or 0) == 0, "top toolbar inset must stay 0")
   assert((win._toolbarInsetBottom or 0) == 0, "bottom toolbar inset must stay 0")
 
-  local hx, hy, hw = win:getHeaderRect()
+  local hx, hy, hw, hh = win:getHeaderRect()
   local bx, by, bw, bh = win:getBaseContentScreenRect()
   local minY = AppTopToolbarController.getContentOffsetY(app) + GAP
-  local preferredY = math.floor(hy - tb.h - 1)
-  local expectedY = math.max(preferredY, minY)
+  local preferredY = math.floor(hy - tb.h - GAP)
+  local headerBottom = math.floor(hy + hh)
+  local expectedY = preferredY
+  if preferredY < minY then
+    expectedY = headerBottom + GAP
+    if expectedY < minY and minY >= headerBottom then
+      expectedY = minY
+    end
+  end
 
   assert(
     tb.y == expectedY,
     string.format("toolbar y: expected %s (preferred=%s min=%s) got %s", expectedY, preferredY, minY, tb.y)
   )
 
+  local toolbarBottom = tb.y + tb.h
+  local overlapsHeader = tb.y < headerBottom and toolbarBottom > hy
+  assert(not overlapsHeader, string.format(
+    "toolbar y=%s h=%s overlaps header y=%s h=%s", tb.y, tb.h, hy, hh
+  ))
+
   if preferredY >= minY then
-    local bottom = tb.y + tb.h
     assert(
-      math.abs(bottom - (hy - 1)) <= 1,
-      string.format("top strip bottom: expected ~%s got %s", hy - 1, bottom)
+      math.abs(toolbarBottom - (hy - 1)) <= 1,
+      string.format("top strip bottom: expected ~%s got %s", hy - 1, toolbarBottom)
     )
-  else
-    assert(tb.y == minY, string.format("clamped toolbar y should be minY=%s got %s", minY, tb.y))
   end
 
   -- Old auto-placement parked a strip under the window when the header was low.
