@@ -388,4 +388,34 @@ describe("app_top_toolbar_controller.lua", function()
     expect(app._appTopQuickButtons.zoomOut.enabled).toBe(false)
     expect(app._appTopQuickButtons.zoomIn.enabled).toBe(false)
   end)
+
+  it("widens the top-right status text by 80px without moving quick buttons", function()
+    local Text = require("utils.text_utils")
+    local canvasW = 1400
+    local app = {
+      canvas = {
+        getWidth = function() return canvasW end,
+        getHeight = function() return 360 end,
+      },
+      separateToolbar = false,
+      hasLoadedROM = function() return false end,
+      showOpenProjectModal = function() end,
+      setStatus = function() end,
+      showToast = function() end,
+    }
+
+    AppTopToolbarController.syncLayout(app)
+
+    local slot = Text.getFontWidth("M")
+    if type(slot) ~= "number" or slot <= 0 then
+      slot = 8
+    end
+    local lay = app._appTopToolbarLayout
+    local statusW = lay.statusRightX - lay.statusLeftX
+    local cappedW = slot * 30 + 4 * 2
+    expect(statusW).toBe(cappedW + 80)
+    expect(lay.statusRightX).toBe(canvasW)
+    expect(app._appTopQuickButtons.newWindow.x).toBe(0)
+    expect(lay.quickRightX < lay.statusLeftX).toBe(true)
+  end)
 end)

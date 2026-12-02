@@ -25,6 +25,8 @@ local STATUS_BG_H = 15
 local STATUS_CHARACTER_SLOTS = 30
 local STATUS_MONO_WIDTH_PROBE = "M"
 local STATUS_PAD_X = 4
+-- Extra text width past the character-slot cap. The quick buttons stay left-aligned.
+local STATUS_EXTRA_WIDTH_PX = 80
 
 -- Unit tests and some harnesses stub `love` without `keyboard`; treat as no modifiers.
 local function isShiftHeld()
@@ -42,7 +44,7 @@ end
 local function fallbackStatusOuterLeft(cw)
   local sr = math.max(0, cw - OUTER_MARGIN)
   local slot = statusMonoAdvancePx()
-  return sr - slot * STATUS_CHARACTER_SLOTS - STATUS_PAD_X * 2
+  return sr - slot * STATUS_CHARACTER_SLOTS - STATUS_PAD_X * 2 - STATUS_EXTRA_WIDTH_PX
 end
 
 local function measureDockedToolbarHeight(toolbar, cell)
@@ -727,6 +729,9 @@ function M.syncLayout(app)
   local maxInterior = math.max(0, availOuter - pad2)
   local statusSlotCount = math.min(STATUS_CHARACTER_SLOTS, math.floor(maxInterior / math.max(slotW, 1e-6)))
   local statusInteriorPx = statusSlotCount * slotW
+  -- Widen the text area into the free gap. Do not push the quick buttons.
+  local extra = math.min(STATUS_EXTRA_WIDTH_PX, math.max(0, maxInterior - statusInteriorPx))
+  statusInteriorPx = statusInteriorPx + extra
   local statusReserveOuter = statusInteriorPx + pad2
   local statusLeftX = statusRightX - statusReserveOuter
 
