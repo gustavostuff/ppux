@@ -116,11 +116,16 @@ function M.install(Taskbar, Helpers)
       items[#items + 1] = {
         icon = self:getTaskbarIconForWindow(win),
         text = title,
+        -- Window glyphs are drawn white on the taskbar. Light-theme menus otherwise
+        -- multiply them with dark chrome ink, so keep that white tint here too.
+        skipIconContrastAdapt = colors:getTheme() == "light",
+        iconOffsetX = 1,
         callback = function()
           self:_activateTaskbarWindow(win)
         end,
       }
     end
+    signature[#signature + 1] = colors:getTheme()
     return items, table.concat(signature, "\n")
   end
 

@@ -177,10 +177,16 @@ return function(PPUFrameWindow)
     love.graphics.translate(-(self.scrollCol or 0) * cw, -(self.scrollRow or 0) * ch)
     -- The cache is indexes, not RGB. Bind the current subpalettes once so
     -- PgUp/PgDown recolors every pixel, instead of reshading baked colors.
+    -- Ctrl+R clears shaderEnabled; show the same grayscale index image sprites use.
     ShaderPaletteController.releaseShader()
-    local paletteLayer = getPaletteLayerForRender(self, layer) or layer
-    ShaderPaletteController.applyNametableLayerShader(paletteLayer, getCurrentRomRaw(self), layerOpacity)
-    love.graphics.setColor(colors.white)
+    if layer.shaderEnabled == false then
+      ShaderPaletteController.applyNametableRawPreview()
+      love.graphics.setColor(1, 1, 1, layerOpacity)
+    else
+      local paletteLayer = getPaletteLayerForRender(self, layer) or layer
+      ShaderPaletteController.applyNametableLayerShader(paletteLayer, getCurrentRomRaw(self), layerOpacity)
+      love.graphics.setColor(colors.white)
+    end
     love.graphics.draw(state.canvas, 0, 0)
     ShaderPaletteController.releaseShader()
     local rangeHighlight = self.getHoveredPatternRangeHighlight

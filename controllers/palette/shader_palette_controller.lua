@@ -99,6 +99,19 @@ vec4 effect(vec4 color, Image tex, vec2 tc, vec2 sc)
 }
 ]]
 
+-- Shader-off nametable view: the cache keeps the CHR index in R, which is the
+-- same 0, 1/3, 2/3, 1 ramp a raw tile image uses.
+local NAMETABLE_RAW_PREVIEW_SRC = [[
+vec4 effect(vec4 color, Image tex, vec2 tc, vec2 sc)
+{
+    vec4 px = Texel(tex, tc);
+    if (px.a < 0.5) {
+        return vec4(0.0);
+    }
+    return vec4(px.r, px.r, px.r, 1.0) * color;
+}
+]]
+
 local function ensureShader()
   if M.shader then return M.shader end
   M.shader = love.graphics.newShader(PALETTE_SHADER_SRC)
@@ -115,6 +128,12 @@ local function ensureNametableLayerShader()
   if M.nametableLayerShader then return M.nametableLayerShader end
   M.nametableLayerShader = love.graphics.newShader(NAMETABLE_LAYER_SHADER_SRC)
   return M.nametableLayerShader
+end
+
+local function ensureNametableRawPreviewShader()
+  if M.nametableRawPreviewShader then return M.nametableRawPreviewShader end
+  M.nametableRawPreviewShader = love.graphics.newShader(NAMETABLE_RAW_PREVIEW_SRC)
+  return M.nametableRawPreviewShader
 end
 
 -- codes: array of 4 NES hex strings "HH" (optional; defaults to M.codes)
@@ -273,6 +292,11 @@ function M.applyNametableLayerShader(layer, romRaw, layerOpacity)
   end
   love.graphics.setShader(shader)
   shader:send("pal", unpack(vecs))
+end
+
+--- Grayscale CHR indexes for a nametable cache when the palette shader is off.
+function M.applyNametableRawPreview()
+  love.graphics.setShader(ensureNametableRawPreviewShader())
 end
 
 function M.getShader()

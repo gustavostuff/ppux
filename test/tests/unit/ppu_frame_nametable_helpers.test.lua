@@ -37,4 +37,50 @@ describe("ppu_frame_nametable_canvas.lua", function()
     expect(type(win.drawNametableLayerCanvas)).toBe("function")
     expect(win:invalidateNametableLayerCanvas(1, 0, 0)).toBe(true)
   end)
+
+  it("draws nametable layers in grayscale when the palette shader is off", function()
+    local ShaderPaletteController = require("controllers.palette.shader_palette_controller")
+    local PatternLayerGate = require("controllers.window.pattern_layer_gate")
+    local prevLayer = ShaderPaletteController.applyNametableLayerShader
+    local prevRaw = ShaderPaletteController.applyNametableRawPreview
+    local prevRelease = ShaderPaletteController.releaseShader
+    local prevShadow = PatternLayerGate.shouldDrawNametableShadow
+    local calls = {}
+    ShaderPaletteController.applyNametableLayerShader = function()
+      calls[#calls + 1] = "palette"
+    end
+    ShaderPaletteController.applyNametableRawPreview = function()
+      calls[#calls + 1] = "raw"
+    end
+    ShaderPaletteController.releaseShader = function() end
+    PatternLayerGate.shouldDrawNametableShadow = function()
+      return false
+    end
+
+    local win = PPUFrameWindow.new(0, 0, 1, { title = "PPU" })
+    win.isPatternTableInteractionLocked = function()
+      return false
+    end
+    win:invalidateNametableLayerCanvas(1)
+    win._nametableLayerCanvas[1].dirtyAll = false
+    win._nametableLayerCanvas[1].dirtyCells = {}
+
+    local ok, err = pcall(function()
+      expect(win:drawNametableLayerCanvas(1)).toBe(true)
+      expect(calls[#calls]).toBe("palette")
+
+      calls = {}
+      win.layers[1].shaderEnabled = false
+      expect(win:drawNametableLayerCanvas(1)).toBe(true)
+      expect(calls[#calls]).toBe("raw")
+    end)
+
+    ShaderPaletteController.applyNametableLayerShader = prevLayer
+    ShaderPaletteController.applyNametableRawPreview = prevRaw
+    ShaderPaletteController.releaseShader = prevRelease
+    PatternLayerGate.shouldDrawNametableShadow = prevShadow
+    if not ok then
+      error(err)
+    end
+  end)
 end)

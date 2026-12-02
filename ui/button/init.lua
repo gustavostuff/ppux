@@ -74,6 +74,7 @@ function Button.new(opts)
     iconRespectTheme = opts.iconRespectTheme,
     literalContentColor = opts.literalContentColor == true,
     skipIconContrastAdapt = opts.skipIconContrastAdapt == true,
+    iconOffsetX = tonumber(opts.iconOffsetX) or 0,
     -- When true, hover/focus underlay only draws for hover/press (not keyboard/window "focused" alone).
     underlayOnHoverOnly = opts.underlayOnHoverOnly == true,
     -- Corner radius for the dark hover/focus underlay (0 = sharp square). Default 2 for menus/modals.
@@ -149,9 +150,9 @@ function Button:getIconDrawPosition()
     if self.textAlign == "left" and self.alignTextToContentPadding == true then
       iconX = self.x
     end
-    return iconX, iconY
+    return iconX + (self.iconOffsetX or 0), iconY
   end
-  return self.x + (self.w - iconW) / 2, iconY
+  return self.x + (self.w - iconW) / 2 + (self.iconOffsetX or 0), iconY
 end
 
 --- Draw only the icon (used after control outlines so strokes do not cover glyphs).

@@ -345,6 +345,8 @@ local function rebuildPanel(menu)
         contentPaddingX = 0,
         action = action,
         skipHoverFocusUnderlay = true,
+        skipIconContrastAdapt = item.skipIconContrastAdapt == true,
+        iconOffsetX = item.iconOffsetX,
       })
       panel:setCell(2, i, {
         kind = "button",
@@ -381,6 +383,8 @@ local function rebuildPanel(menu)
         contentPaddingX = leftInset,
         alignTextToContentPadding = true,
         action = action,
+        skipIconContrastAdapt = item.skipIconContrastAdapt == true,
+        iconOffsetX = item.iconOffsetX,
       })
       local cell = panel:getCell(1, i)
       if cell then

@@ -815,6 +815,7 @@ describe("taskbar.lua - minimized windows strip", function()
     expect(menuItemTexts(menu)).toEqual({ "Alpha", "Zulu" })
     expect(menu.items[1].icon).toBe(groups[1].icon)
     expect(menu.items[2].icon).toBe(groups[1].icon)
+    expect(menu.items[1].skipIconContrastAdapt).toBe(false)
 
     local panel = menu.panel
     local textButton = nil
@@ -833,6 +834,65 @@ describe("taskbar.lua - minimized windows strip", function()
     expect(taskbar:mousereleased(clickX, clickY, 1)).toBeTruthy()
     expect(wm:getFocus()).toBe(alpha)
     expect(alpha._minimized).toBeFalsy()
+  end)
+
+  it("keeps grouped-window menu icons white in the light theme", function()
+    local colors = require("app_colors")
+    local previous = colors:getTheme()
+    local wm = WM.new()
+    local app = {
+      wm = wm,
+      canvas = {
+        getWidth = function() return 320 end,
+        getHeight = function() return 240 end,
+      },
+      groupTaskbarByKind = true,
+    }
+    local taskbar = Taskbar.new(app, { h = 15 })
+    wm.taskbar = taskbar
+    wm:add({ title = "Alpha", kind = "palette", _closed = false, _minimized = false })
+    wm:add({ title = "Zulu", kind = "palette", _closed = false, _minimized = false })
+    taskbar:updateLayout(320, 240)
+
+    local groupButton = nil
+    for _, button in ipairs(taskbar.buttons) do
+      if button.isKindGroupButton == true then
+        groupButton = button
+        break
+      end
+    end
+    expect(groupButton).toBeTruthy()
+
+    local function iconFlags()
+      taskbar:_hideKindGroupMenu()
+      taskbar:_showKindGroupMenu(groupButton)
+      local flags = {}
+      local panel = taskbar.kindGroupMenu.panel
+      for row = 1, panel.rows do
+        for col = 1, panel.cols do
+          local cell = panel.cells[row] and panel.cells[row][col]
+          local button = cell and cell.button
+          if button and button.icon and (button.text == nil or button.text == "") then
+            flags[#flags + 1] = button.skipIconContrastAdapt == true
+            expect(button.iconOffsetX).toBe(1)
+          end
+        end
+      end
+      return flags
+    end
+
+    colors:setTheme("light")
+    local lightFlags = iconFlags()
+    colors:setTheme("dark")
+    local darkFlags = iconFlags()
+    colors:setTheme(previous)
+
+    expect(#lightFlags).toBe(2)
+    expect(lightFlags[1]).toBe(true)
+    expect(lightFlags[2]).toBe(true)
+    expect(#darkFlags).toBe(2)
+    expect(darkFlags[1]).toBe(false)
+    expect(darkFlags[2]).toBe(false)
   end)
 
   it("shrinks and centers the taskbar when windows are grouped by kind", function()

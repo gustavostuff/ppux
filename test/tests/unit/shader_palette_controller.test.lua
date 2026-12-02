@@ -168,6 +168,7 @@ describe("shader_palette_controller.lua", function()
 
     it("compiles the nametable index shaders", function()
       ShaderPaletteController.applyNametableIndexEncode(3)
+      ShaderPaletteController.applyNametableRawPreview()
       ShaderPaletteController.applyNametableLayerShader({
         paletteData = {
           items = {
