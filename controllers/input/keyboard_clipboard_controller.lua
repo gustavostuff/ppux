@@ -1126,6 +1126,10 @@ local function usesSpriteOsImagePaste(focus, layer)
     and (WindowCaps.isOamAnimation(focus) or WindowCaps.isPpuFrame(focus))
 end
 
+local function usesChrBankOsImagePaste(focus, layer)
+  return WindowCaps.isChrLike(focus) and layer and layer.kind == "tile" and layer.attrMode ~= true
+end
+
 local function restrictionMessage(action, focus, layer)
   if not (focus and layer and layer.kind == "sprite") then
     return nil
@@ -1207,6 +1211,20 @@ function M.getActionAvailability(ctx, focus, action, opts)
     end
     if WindowCaps.isPpuFrame(focus) and layer.kind == "tile" and layer.attrMode ~= true then
       return { allowed = true, layerIndex = layerIndex, layer = layer, ppuNametableOsImage = true }
+    end
+    if usesChrBankOsImagePaste(focus, layer) then
+      -- An in-app tile or sprite clipboard still follows CHR paste rules.
+      -- The OS image is only offered when that clipboard is empty or is not a tile payload.
+      if clipboard and clipboard.kind then
+        local compatibilityError = getPasteCompatibilityError(focus, layer, clipboard)
+        if compatibilityError then
+          return { allowed = false, reason = compatibilityError, layerIndex = layerIndex, layer = layer }
+        end
+        if hasTileClipboardPayload(clipboard) then
+          return { allowed = true, layerIndex = layerIndex, layer = layer }
+        end
+      end
+      return { allowed = true, layerIndex = layerIndex, layer = layer, chrBankOsImage = true }
     end
     if not clipboard or not clipboard.kind then
       return { allowed = false, reason = "Clipboard is empty", layerIndex = layerIndex, layer = layer }
@@ -1349,7 +1367,7 @@ local function doCopy(ctx, focus)
   return true
 end
 
-local function pastePpuNametableClipboardImage(ctx, focus, layerIndex)
+local function pasteSelectedTileClipboardImage(ctx, focus, layerIndex)
   local ClipboardNative = require("utils.ppux_clipboard_native")
   local img, err = ClipboardNative.getImageData()
   if not img then
@@ -1365,7 +1383,12 @@ local function pastePpuNametableClipboardImage(ctx, focus, layerIndex)
   end
 
   local ImageImport = require("controllers.rom.image_import_controller")
-  local ok, info = ImageImport.pasteImageDataToPpuNametableSelection(ctx and ctx.app, focus, img, layerIndex)
+  local ok, info
+  if WindowCaps.isChrLike(focus) then
+    ok, info = ImageImport.pasteImageDataToChrBankSelection(ctx and ctx.app, focus, img, layerIndex)
+  else
+    ok, info = ImageImport.pasteImageDataToPpuNametableSelection(ctx and ctx.app, focus, img, layerIndex)
+  end
   if not ok then
     showWarning(ctx, info or "Paste failed")
     return true
@@ -1415,11 +1438,12 @@ local function doPaste(ctx, focus, opts)
 
   local layerIndex = avail.layerIndex
   local layer = avail.layer
-  -- A copied tile is placed by its pattern-table slot. An OS image is painted into the
-  -- cell's existing CHR only when no tile has been copied. The blank nametable tile is
-  -- one shared pattern, so an image would replace that CHR in every empty cell.
-  if avail.ppuNametableOsImage and not hasTileClipboardPayload(clipboard) then
-    if pastePpuNametableClipboardImage(ctx, focus, layerIndex) then
+  -- A copied tile is placed by its pattern-table slot, or painted onto CHR/ROM bank
+  -- tiles. An OS image is painted into the selected cells only when no tile has been
+  -- copied. The blank nametable tile is one shared pattern, so an image would replace
+  -- that CHR in every empty cell.
+  if (avail.ppuNametableOsImage or avail.chrBankOsImage) and not hasTileClipboardPayload(clipboard) then
+    if pasteSelectedTileClipboardImage(ctx, focus, layerIndex) then
       return true
     end
     if not clipboard or not clipboard.kind then
@@ -1661,7 +1685,8 @@ function M.handlePasteSelection(ctx, utils, key, focus)
       and activeLayer
       and activeLayer.kind == "tile"
       and activeLayer.attrMode ~= true
-    if not sketchPaste and not spriteOsPaste and not ppuNametablePaste then
+    local chrBankPaste = usesChrBankOsImagePaste(focus, activeLayer)
+    if not sketchPaste and not spriteOsPaste and not ppuNametablePaste and not chrBankPaste then
       return false
     end
   end

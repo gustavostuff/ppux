@@ -334,7 +334,8 @@ describe("PPU frame nametable OS clipboard image paste", function()
     local ok, count = ImageImport.pasteImageDataToPpuNametableSelection(app, win, img)
     expect(ok).toBe(true)
     expect(count).toBe(1)
-    expectSolid(kept.pixels, 1)
+    -- Unfilled quads are transparent (index 0). Opaque black is 1 and white is 2.
+    expectSolid(kept.pixels, 2)
   end)
 
   it("warns when every selected cell is empty", function()

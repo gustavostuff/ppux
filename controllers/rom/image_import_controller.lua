@@ -69,16 +69,27 @@ local function buildBrightnessIndexMap(imgData)
   return PngPaletteMappingController.buildBrightnessRankMap(imgData, {
     rankStart = 0,
     maxRank = 3,
-    treatTransparentAsBlack = true,
   })
 end
 
 --- Convert image pixels to indexed 0-3 by brightness rank ((R+G+B)/3).
--- Transparent counts as black. Does NOT remap through palette slot order:
--- palette colors are for display only; PNG grey/brightness levels are the indices.
+-- Fully transparent pixels are index 0 only. Opaque colors, including black,
+-- rank from 1 so they stay separate from transparency. With no transparency,
+-- the darkest opaque color is index 0. Does NOT remap through palette slot order.
+-- uniqueCount includes transparency as one of the four slots.
 local function convertToIndexedByBrightness(imgData)
   local width, height = imgData:getWidth(), imgData:getHeight()
-  local brightnessToIndex, uniqueCount = buildBrightnessIndexMap(imgData)
+  local hasTransparency = PngPaletteMappingController.imageHasTransparency(imgData)
+  local brightnessToIndex, uniqueCount
+  if hasTransparency then
+    brightnessToIndex, uniqueCount = PngPaletteMappingController.buildBrightnessRankMap(imgData, {
+      rankStart = 1,
+      maxRank = 3,
+    })
+    uniqueCount = (tonumber(uniqueCount) or 0) + 1
+  else
+    brightnessToIndex, uniqueCount = buildBrightnessIndexMap(imgData)
+  end
   local indexedData = {}
 
   for y = 0, height - 1 do
@@ -86,10 +97,11 @@ local function convertToIndexedByBrightness(imgData)
     for x = 0, width - 1 do
       local r, g, b, a = imgData:getPixel(x, y)
       if a == 0 then
-        r, g, b = 0, 0, 0
+        indexedData[y + 1][x + 1] = 0
+      else
+        local key = PngPaletteMappingController.rgbKeyFromFloats(r, g, b)
+        indexedData[y + 1][x + 1] = brightnessToIndex[key] or 0
       end
-      local key = PngPaletteMappingController.rgbKeyFromFloats(r, g, b)
-      indexedData[y + 1][x + 1] = brightnessToIndex[key] or 0
     end
   end
 
@@ -785,28 +797,61 @@ function M.decodePngFileToIndexedPixels(file, paletteColors)
   return flat, width, height
 end
 
-local PPU_IMAGE_PASTE_NEEDS_SELECTION = "A selection is needed to paste the image data clipboard"
+local IMAGE_PASTE_NEEDS_SELECTION = "A selection is needed to paste the image data clipboard"
+local PPU_IMAGE_PASTE_LAYER = "Image paste is only available for PPU frame nametable layers"
+local CHR_IMAGE_PASTE_LAYER = "Image paste is only available for CHR and ROM bank windows"
 
---- Paste clipboard image pixels onto the selected nametable cells of a PPU frame.
+local function resolveImagePasteLayerIndex(win, layerIndex)
+  if type(layerIndex) == "number" then
+    return layerIndex
+  end
+  if type(win.getActiveLayerIndex) == "function" then
+    return win:getActiveLayerIndex()
+  end
+  if type(win.activeLayer) == "number" then
+    return win.activeLayer
+  end
+  if type(win.activeLayerIndex) == "number" then
+    return win.activeLayerIndex
+  end
+  return nil
+end
+
+--- 8x16 CHR/ROM selection stores the top cell and highlights the pair.
+--- Expand to both tiles so the image lines up with that highlight.
+local function expandChr8x16ImagePasteCells(win, cells)
+  if not (WindowCaps.isChrLike(win) and win.orderMode == "oddEven") then
+    return cells
+  end
+  local rows = tonumber(win.rows)
+  local seen = {}
+  local expanded = {}
+  for _, cell in ipairs(cells) do
+    local col = cell.col
+    local top = cell.row - (cell.row % 2)
+    for _, row in ipairs({ top, top + 1 }) do
+      if row >= 0 and not (rows and rows > 0 and row >= rows) then
+        local key = col .. ":" .. row
+        if not seen[key] then
+          seen[key] = true
+          expanded[#expanded + 1] = { col = col, row = row }
+        end
+      end
+    end
+  end
+  return expanded
+end
+
+--- Paint clipboard image quads onto selected tile cells.
 --- A single selected cell takes the image's top-left 8x8. A multi-selection uses the
 --- enclosing box: each selected cell takes the quad at that same offset, and cells
 --- that are not selected are left alone. Quads outside the image are ignored.
 --- Returns true, writtenCount or false, message.
-function M.pasteImageDataToPpuNametableSelection(app, win, imgData, layerIndex)
-  if not WindowCaps.isPpuFrame(win) then
-    return false, "Image paste is only available for PPU frame nametable layers"
-  end
-  if type(layerIndex) ~= "number" then
-    if type(win.getActiveLayerIndex) == "function" then
-      layerIndex = win:getActiveLayerIndex()
-    elseif type(win.activeLayerIndex) == "number" then
-      layerIndex = win.activeLayerIndex
-    end
-  end
-
+local function pasteImageDataOntoSelectedTiles(app, win, imgData, layerIndex, layerError)
+  layerIndex = resolveImagePasteLayerIndex(win, layerIndex)
   local layer = win.layers and win.layers[layerIndex]
   if not (layer and layer.kind == "tile" and layer.attrMode ~= true) then
-    return false, "Image paste is only available for PPU frame nametable layers"
+    return false, layerError
   end
 
   local locked, lockReason = PatternLayerGate.isLayerInteractionLocked(win, layerIndex)
@@ -824,8 +869,9 @@ function M.pasteImageDataToPpuNametableSelection(app, win, imgData, layerIndex)
 
   local cells = MultiSelectController.getSelectedTileCells(win, layerIndex, fallbackCol, fallbackRow)
   if #cells == 0 then
-    return false, PPU_IMAGE_PASTE_NEEDS_SELECTION
+    return false, IMAGE_PASTE_NEEDS_SELECTION
   end
+  cells = expandChr8x16ImagePasteCells(win, cells)
 
   if not (imgData and imgData.getWidth and imgData.getHeight and imgData.getPixel) then
     return false, "Clipboard image is invalid"
@@ -925,6 +971,26 @@ function M.pasteImageDataToPpuNametableSelection(app, win, imgData, layerIndex)
     app:markUnsaved("pixel_edit")
   end
   return true, written
+end
+
+--- Paste clipboard image pixels onto the selected nametable cells of a PPU frame.
+--- Returns true, writtenCount or false, message.
+function M.pasteImageDataToPpuNametableSelection(app, win, imgData, layerIndex)
+  if not WindowCaps.isPpuFrame(win) then
+    return false, PPU_IMAGE_PASTE_LAYER
+  end
+  return pasteImageDataOntoSelectedTiles(app, win, imgData, layerIndex, PPU_IMAGE_PASTE_LAYER)
+end
+
+--- Paste clipboard image pixels onto the selected tiles of a CHR or ROM bank window.
+--- Same selection box as PPU frame nametable paste. An 8x16 pair layout also paints
+--- the highlighted partner tile under the selected top cell.
+--- Returns true, writtenCount or false, message.
+function M.pasteImageDataToChrBankSelection(app, win, imgData, layerIndex)
+  if not WindowCaps.isChrLike(win) then
+    return false, CHR_IMAGE_PASTE_LAYER
+  end
+  return pasteImageDataOntoSelectedTiles(app, win, imgData, layerIndex, CHR_IMAGE_PASTE_LAYER)
 end
 
 return M

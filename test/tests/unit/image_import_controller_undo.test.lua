@@ -179,7 +179,7 @@ describe("image_import_controller.lua - undo support for PNG import", function()
     expect(decoded[8]).toBe(1)
   end)
 
-  it("treats transparent as black and ranks opaque greys by brightness", function()
+  it("keeps transparency on index 0 and ranks opaque greys above it", function()
     love.image.newImageData = function()
       return makeImageData8x8TransparentThreeColors()
     end
@@ -215,7 +215,7 @@ describe("image_import_controller.lua - undo support for PNG import", function()
 
     expect(ok).toBe(true)
     local decoded = chr.decodeTile(bankBytes, 0)
-    expect(decoded[1]).toBe(0) -- transparent -> black -> rank 0
+    expect(decoded[1]).toBe(0) -- transparent stays index 0
     expect(decoded[3]).toBe(1) -- dark opaque
     expect(decoded[5]).toBe(2) -- mid
     expect(decoded[7]).toBe(3) -- bright

@@ -347,7 +347,7 @@ You can drag and drop a PNG onto the window under the mouse (or the focused wind
 
 **CHR banks and ROM banks**:
 
-* At most 4 colors. Fully transparent pixels count as black.
+* At most 4 colors. Fully transparent pixels are index 0. Opaque colors, including black, rank from 1 so they stay separate from transparency. With no transparency, the darkest color is index 0.
 * Width and height must be multiples of 8. Tiles are written left to right, top to bottom, starting at the selected tile. With no selection, they start at the top-left tile.
 * An 8x16 pair layout writes tiles in that window's order.
 
@@ -366,9 +366,18 @@ You can drag and drop a PNG onto the window under the mouse (or the focused wind
 
 ### Image clipboard paste
 
-**Ctrl+V**, or the toolbar Paste button, pastes an image from the OS clipboard into an **OAM Animation** window. GIMP, MS Paint, and other programs that place a PNG or bitmap on the clipboard are the intended sources. Color limits, grid size, transparency, and sprite order follow the OAM sprite PNG drop rules above.
+**Ctrl+V**, or the toolbar Paste button, pastes an image from the OS clipboard. GIMP, MS Paint, and other programs that place a PNG or bitmap on the clipboard are the intended sources.
 
-For now this only works on **OAM Animation** windows and it has only been tested on Linux. The `ppux_clipboard` C library helper does the read. Without it, paste reports that the image clipboard is unavailable.
+**OAM Animation** and **PPU Frame** sprite layers follow the OAM sprite PNG drop rules above.
+
+**PPU Frame** tile layers and **CHR / ROM bank** windows paint the image into the selected tiles:
+
+* At most 4 colors. Fully transparent pixels are index 0. Opaque colors, including black, rank from 1 so they stay separate from transparency. Width and height must be multiples of 8.
+* One selected tile takes the image's top-left 8×8. A multi-selection uses that box: each selected cell takes the 8×8 at the same offset, and cells that are not selected are left alone. Quads past the image are ignored.
+* On an 8×16 CHR/ROM bank, the selected pair is both tiles, matching the highlight.
+* If tiles are already on the in-app clipboard, that paste is used and the OS image is left alone.
+
+The `ppux_clipboard` C library helper does the read. Without it, paste reports that the image clipboard is unavailable. This has been tested on Linux.
 
 ## Advanced
 
