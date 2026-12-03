@@ -270,4 +270,224 @@ describe("contextual_menu_controller.lua", function()
       and (menu.y + menu.panel.h) > anchor.y
     expect(overlaps).toBe(false)
   end)
+
+  local function numberedItems(count, opts)
+    opts = opts or {}
+    local items = {}
+    local picked = {}
+    for i = 1, count do
+      local label = string.format("Item %02d", i)
+      local enabled = true
+      if opts.disabledFrom and i >= opts.disabledFrom then
+        enabled = false
+      end
+      items[i] = {
+        text = label,
+        enabled = enabled,
+        action = function()
+          picked[#picked + 1] = label
+        end,
+      }
+    end
+    return items, picked
+  end
+
+  local function rowText(menu, row)
+    local cell = menu.panel:getCell(1, row)
+    return cell and cell.button and cell.button.text or nil
+  end
+
+  local function menuPoint(menu)
+    return menu.panel.x + 4, menu.panel.y + 4
+  end
+
+  it("shows at most 16 rows and scrolls the rest of a long menu", function()
+    expect(ContextualMenuController.MAX_VISIBLE_ROWS).toBe(16)
+    local menu = ContextualMenuController.new({
+      getBounds = function()
+        return { w = 320, h = 800 }
+      end,
+      cellH = 15,
+    })
+    local shortItems = numberedItems(16)
+    menu:showAt(10, 10, shortItems)
+    expect(menu.panel.rows).toBe(16)
+    expect(rowText(menu, 1)).toBe("Item 01")
+    expect(rowText(menu, 16)).toBe("Item 16")
+    expect(menu.scrollOffset).toBe(0)
+
+    local items, picked = numberedItems(20)
+    menu:showAt(10, 10, items)
+    expect(menu.panel.rows).toBe(16)
+    expect(rowText(menu, 1)).toBe("Item 01")
+    expect(rowText(menu, 16)).toBe("Item 16")
+    expect(menu.panel:getCell(1, 17)).toBeNil()
+
+    local px, py = menuPoint(menu)
+    expect(menu:wheelmoved(0, -1, px, py)).toBe(true)
+    expect(menu.scrollOffset).toBe(1)
+    expect(rowText(menu, 1)).toBe("Item 02")
+    expect(rowText(menu, 16)).toBe("Item 17")
+
+    menu:wheelmoved(0, -3, px, py)
+    expect(menu.scrollOffset).toBe(4)
+    expect(rowText(menu, 1)).toBe("Item 05")
+    expect(rowText(menu, 16)).toBe("Item 20")
+
+    menu:wheelmoved(0, -1, px, py)
+    expect(menu.scrollOffset).toBe(4)
+
+    menu:wheelmoved(0, 1, px, py)
+    expect(menu.scrollOffset).toBe(3)
+    expect(rowText(menu, 1)).toBe("Item 04")
+
+    local last = assert(menu.panel:getCell(1, 16), "last visible row")
+    menu:mousepressed(last.x + 2, last.y + 2, 1)
+    menu:mousereleased(last.x + 2, last.y + 2, 1)
+    expect(picked[#picked]).toBe("Item 19")
+
+    expect(menu:wheelmoved(0, -1, 0, 0)).toBe(false)
+    expect(menu.scrollOffset).toBe(3)
+
+    menu:setItems(items)
+    expect(menu.scrollOffset).toBe(0)
+    expect(rowText(menu, 1)).toBe("Item 01")
+  end)
+
+  it("does not count disabled rows toward the 16-row window", function()
+    local menu = ContextualMenuController.new({
+      getBounds = function()
+        return { w = 320, h = 800 }
+      end,
+      cellH = 15,
+    })
+    local items = numberedItems(20, { disabledFrom = 17 })
+    menu:showAt(10, 10, items)
+    expect(menu.panel.rows).toBe(16)
+    expect(rowText(menu, 16)).toBe("Item 16")
+    local px, py = menuPoint(menu)
+    menu:wheelmoved(0, -1, px, py)
+    expect(menu.scrollOffset).toBe(0)
+    expect(rowText(menu, 1)).toBe("Item 01")
+  end)
+
+  it("scrolls a dynamically built submenu independently of its parent", function()
+    local menu = ContextualMenuController.new({
+      getBounds = function()
+        return { w = 640, h = 800 }
+      end,
+      cellH = 15,
+    })
+    local children = numberedItems(18)
+    menu:showAt(20, 20, {
+      {
+        text = "Grouped Windows",
+        children = function()
+          return children
+        end,
+      },
+    })
+    local parentCell = assert(menu.panel:getCell(1, 1), "parent row")
+    menu:mousemoved(parentCell.x + 4, parentCell.y + 4)
+    local child = assert(menu.childMenu, "expected submenu")
+    expect(child.panel.rows).toBe(16)
+    expect(rowText(child, 1)).toBe("Item 01")
+    expect(rowText(child, 16)).toBe("Item 16")
+
+    local cx, cy = menuPoint(child)
+    expect(menu:wheelmoved(0, -2, cx, cy)).toBe(true)
+    expect(child.scrollOffset).toBe(2)
+    expect(menu.scrollOffset).toBe(0)
+    expect(rowText(child, 1)).toBe("Item 03")
+    expect(rowText(child, 16)).toBe("Item 18")
+  end)
+
+  it("fades the menu scrollbar the same way window content scrollbars fade", function()
+    local menu = ContextualMenuController.new({
+      getBounds = function()
+        return { w = 320, h = 800 }
+      end,
+      cellH = 15,
+    })
+    menu:showAt(10, 10, numberedItems(2))
+    expect(menu.scrollbarOpacity).toBe(0)
+
+    menu:showAt(10, 10, numberedItems(20))
+    expect(menu.scrollbarOpacity).toBe(ContextualMenuController.SCROLL_BAR_OPACITY_TIME)
+    expect(ContextualMenuController.SCROLL_BAR_THICKNESS_PX).toBe(1)
+
+    menu:update()
+    fakeNow = fakeNow + 0.3
+    menu:update()
+    expect(menu.scrollbarOpacity).toBe(1)
+
+    fakeNow = fakeNow + 3
+    menu:update()
+    expect(menu.scrollbarOpacity).toBe(0)
+
+    local px, py = menuPoint(menu)
+    menu:wheelmoved(0, -1, px, py)
+    expect(menu.scrollbarOpacity).toBe(ContextualMenuController.SCROLL_BAR_OPACITY_TIME)
+
+    for _ = 1, 20 do
+      menu:wheelmoved(0, -1, px, py)
+    end
+    local parked = menu.scrollOffset
+    menu:update()
+    fakeNow = fakeNow + 0.3
+    menu:update()
+    expect(menu.scrollbarOpacity).toBe(1)
+    fakeNow = fakeNow + 3
+    menu:update()
+    expect(menu.scrollbarOpacity).toBe(0)
+    menu:wheelmoved(0, -1, px, py)
+    expect(menu.scrollOffset).toBe(parked)
+    expect(menu.scrollbarOpacity).toBe(ContextualMenuController.SCROLL_BAR_OPACITY_TIME)
+  end)
+
+  it("keeps the menu scrollbar inside the menu, one pixel left of the right edge", function()
+    local menu = ContextualMenuController.new({
+      getBounds = function()
+        return { w = 320, h = 800 }
+      end,
+      cellH = 15,
+    })
+    menu:showAt(10, 10, numberedItems(20))
+    local oldRectangle = love.graphics.rectangle
+    local function thumbFromDraw()
+      local fills = {}
+      love.graphics.rectangle = function(mode, x, y, w, h, ...)
+        if mode == "fill" then
+          fills[#fills + 1] = { x = x, y = y, w = w, h = h }
+        end
+        return oldRectangle(mode, x, y, w, h, ...)
+      end
+      menu:draw()
+      love.graphics.rectangle = oldRectangle
+      local panel = menu.panel
+      local thumb = nil
+      for i = #fills, 1, -1 do
+        local fill = fills[i]
+        if fill.x == panel.x + panel.w - 1 and fill.w == 1 then
+          thumb = fill
+          break
+        end
+      end
+      return thumb, panel
+    end
+
+    local topThumb, panel = thumbFromDraw()
+    expect(topThumb).toBeTruthy()
+    expect(topThumb.y >= panel.y).toBe(true)
+    expect(topThumb.y + topThumb.h <= panel.y + panel.h).toBe(true)
+
+    local px, py = menuPoint(menu)
+    for _ = 1, 30 do
+      menu:wheelmoved(0, -1, px, py)
+    end
+    local bottomThumb = thumbFromDraw()
+    expect(bottomThumb.y >= panel.y).toBe(true)
+    expect(bottomThumb.y + bottomThumb.h <= panel.y + panel.h).toBe(true)
+    expect(bottomThumb.y > topThumb.y).toBe(true)
+  end)
 end)

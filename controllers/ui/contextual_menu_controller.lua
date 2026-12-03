@@ -12,6 +12,12 @@ ContextualMenuController.CHILD_HOVER_GRACE_SECONDS = 0.18
 -- Space between a menu and its parent (submenus, taskbar strip) and minimum inset from the
 -- clamp bounds edges (app canvas for core_controller menus; taskbar getBounds matches canvas BR).
 ContextualMenuController.PARENT_GAP_PX = 2
+-- Visible rows for a menu. Longer lists (grouped windows, recent projects, and
+-- other menus built from a runtime list) scroll inside this window.
+ContextualMenuController.MAX_VISIBLE_ROWS = 16
+-- Same peak and fade as window content scrollbars (Window SCROLL_BAR_OPACITY_TIME, decay dt/3).
+ContextualMenuController.SCROLL_BAR_OPACITY_TIME = 1.5
+ContextualMenuController.SCROLL_BAR_THICKNESS_PX = 1
 
 --[[ Menu chrome feature flags — set to false to revert without ripping out code paths.
      ENABLE_MENU_GROUP_SEPARATOR_LINES: horizontal rules between rows when `menuGroup` changes.
@@ -169,6 +175,79 @@ local function visibleItems(menu)
   return out
 end
 
+--- Slice the enabled items to the visible row window. Updates menu.scrollOffset.
+local function displayedItems(menu)
+  local all = visibleItems(menu)
+  local maxRows = math.floor(tonumber(menu.maxVisibleRows) or 0)
+  local offset = math.floor(tonumber(menu.scrollOffset) or 0)
+  if maxRows > 0 and #all > maxRows then
+    local maxOffset = #all - maxRows
+    if offset < 0 then
+      offset = 0
+    elseif offset > maxOffset then
+      offset = maxOffset
+    end
+    menu.scrollOffset = offset
+    local window = {}
+    for i = 1, maxRows do
+      window[i] = all[offset + i]
+    end
+    return window
+  end
+  menu.scrollOffset = 0
+  return all
+end
+
+local function menuCanScroll(menu)
+  local total = countRenderableMenuItems(menu.items)
+  local maxRows = math.floor(tonumber(menu.maxVisibleRows) or 0)
+  return maxRows > 0 and total > maxRows, total, maxRows
+end
+
+local function revealMenuScrollbar(menu)
+  local canScroll = menuCanScroll(menu)
+  if canScroll then
+    menu.scrollbarOpacity = ContextualMenuController.SCROLL_BAR_OPACITY_TIME
+  else
+    menu.scrollbarOpacity = 0
+  end
+end
+
+--- Menu thumb only. Sits 1px left of the window-scrollbar x, and stays inside the panel.
+local function menuScrollbarThumbRect(panel, scrollOffset, total, maxRows)
+  local x = tonumber(panel.x) or 0
+  local y = tonumber(panel.y) or 0
+  local w = tonumber(panel.w) or 0
+  local h = math.max(1, tonumber(panel.h) or 0)
+  local span = math.max(1, total)
+  local vis = math.max(1, math.min(span, maxRows))
+  local maxScroll = math.max(1, span - vis)
+  local thumbH = math.max(1, math.floor(h * (vis / span)))
+  if thumbH > h then
+    thumbH = h
+  end
+  local thumbY = math.floor(y + ((tonumber(scrollOffset) or 0) / maxScroll) * (h - thumbH))
+  if thumbY < y then
+    thumbY = y
+  end
+  if thumbY + thumbH > y + h then
+    thumbY = y + h - thumbH
+  end
+  return x + w - 1, thumbY, ContextualMenuController.SCROLL_BAR_THICKNESS_PX, thumbH
+end
+
+local function scrollStepFromWheel(dy)
+  dy = tonumber(dy) or 0
+  if dy == 0 then
+    return 0
+  end
+  local mag = math.max(1, math.floor(math.abs(dy)))
+  if dy > 0 then
+    return -mag
+  end
+  return mag
+end
+
 local function menuUsesSplitIconCell(menu)
   if not ((menu.splitIconCell == true) and ((tonumber(menu.cols) or 1) > 1)) then
     return false
@@ -259,7 +338,7 @@ local function makeItemAction(menu, item, row)
 end
 
 local function rebuildPanel(menu)
-  local items = visibleItems(menu)
+  local items = displayedItems(menu)
   local rows = math.max(1, #items)
   local splitIconCell = menuUsesSplitIconCell(menu)
   local cols = splitIconCell and math.max(2, math.floor(tonumber(menu.cols) or 8)) or 1
@@ -418,6 +497,7 @@ local function rebuildPanel(menu)
   panel._menuSeparatorAfterRow = sepAfterRow
 
   menu.visibleItems = items
+  revealMenuScrollbar(menu)
   menu.activeSplitIconCell = splitIconCell
   menu.resolvedCellW = cellW
   menu.panel = panel
@@ -476,6 +556,9 @@ function ContextualMenuController.new(opts)
     splitIconCell = (opts.splitIconCell ~= false),
     menuRowSeparators = (opts.menuRowSeparators ~= false),
     menuOutline = (opts.menuOutline ~= false),
+    maxVisibleRows = tonumber(opts.maxVisibleRows) or ContextualMenuController.MAX_VISIBLE_ROWS,
+    scrollOffset = 0,
+    scrollbarOpacity = 0,
     childHoverGraceSeconds = tonumber(opts.childHoverGraceSeconds) or ContextualMenuController.CHILD_HOVER_GRACE_SECONDS,
     childHoverGraceUntil = nil,
     pendingChildRow = nil,
@@ -523,6 +606,7 @@ end
 
 function ContextualMenuController:setItems(items)
   self.items = items or {}
+  self.scrollOffset = 0
   self.childHoverGraceUntil = nil
   self.pendingChildRow = nil
   hideChild(self)
@@ -568,6 +652,7 @@ function ContextualMenuController:showAt(x, y, items, opts)
   hideChild(self)
   if items then
     self.items = items
+    self.scrollOffset = 0
     rebuildPanel(self)
   end
   if countRenderableMenuItems(self.items) == 0 then
@@ -675,6 +760,7 @@ function ContextualMenuController:_openChildForRow(row)
     splitIconCell = self.splitIconCell,
     menuRowSeparators = self.menuRowSeparators,
     menuOutline = self.menuOutline,
+    maxVisibleRows = self.maxVisibleRows,
   })
   if not childMenu:setItems(childItems) then
     return false
@@ -790,6 +876,15 @@ function ContextualMenuController:update(now)
   end
 
   local t = tonumber(now) or LoveCompat.getTime()
+  local prev = self._scrollbarOpacityAt
+  self._scrollbarOpacityAt = t
+  if prev then
+    local dt = t - prev
+    if dt > 0 then
+      -- Match Window:update: stored opacity is clamped to 1, then eases to 0.
+      self.scrollbarOpacity = math.max(0, math.min(1, (self.scrollbarOpacity or 0) - dt / 3))
+    end
+  end
   if self.childMenu and self.childHoverGraceUntil and t >= self.childHoverGraceUntil then
     local pendingRow = self.pendingChildRow
     if pendingRow then
@@ -800,6 +895,42 @@ function ContextualMenuController:update(now)
     end
     hideChild(self)
   end
+end
+
+function ContextualMenuController:wheelmoved(dx, dy, px, py)
+  if not self:isVisible() then
+    return false
+  end
+  if type(px) ~= "number" or type(py) ~= "number" then
+    return false
+  end
+
+  if self.childMenu and self.childMenu:isVisible() and self.childMenu:contains(px, py) then
+    return self.childMenu:wheelmoved(dx, dy, px, py)
+  end
+  if not self:contains(px, py) then
+    return false
+  end
+
+  local canScroll, total, maxRows = menuCanScroll(self)
+  local step = scrollStepFromWheel(dy)
+  local maxOffset = canScroll and math.max(0, total - maxRows) or 0
+  if canScroll then
+    self.scrollbarOpacity = ContextualMenuController.SCROLL_BAR_OPACITY_TIME
+  end
+  if step ~= 0 and maxOffset > 0 then
+    local nextOffset = math.max(0, math.min(maxOffset, (self.scrollOffset or 0) + step))
+    if nextOffset ~= self.scrollOffset then
+      self.scrollOffset = nextOffset
+      hideChild(self)
+      rebuildPanel(self)
+      if self.panel then
+        self.panel:setVisible(self.visible == true)
+        self.panel:setPosition(self.x, self.y)
+      end
+    end
+  end
+  return true
 end
 
 function ContextualMenuController:mousemoved(x, y)
@@ -856,6 +987,16 @@ function ContextualMenuController:draw()
   end
   if self.panel then
     self.panel:draw()
+  end
+  local opacity = tonumber(self.scrollbarOpacity) or 0
+  local canScroll, total, maxRows = menuCanScroll(self)
+  local panel = self.panel
+  if panel and canScroll and opacity > 0 and love.graphics and love.graphics.rectangle then
+    local thumbX, thumbY, thumbW, thumbH = menuScrollbarThumbRect(panel, self.scrollOffset, total, maxRows)
+    local ink = colors:chromeTextIconsColorNonFocused()
+    love.graphics.setColor(ink[1], ink[2], ink[3], opacity)
+    love.graphics.rectangle("fill", thumbX, thumbY, thumbW, thumbH)
+    love.graphics.setColor(colors.white)
   end
   if self.childMenu then
     self.childMenu:draw()

@@ -728,6 +728,14 @@ function M.install(Taskbar, Helpers)
     if not mouse then
       return false
     end
+    if self.kindGroupMenu and self.kindGroupMenu.wheelmoved
+      and self.kindGroupMenu:wheelmoved(dx, dy, mouse.x, mouse.y) then
+      return true
+    end
+    if self.menuController and self.menuController.wheelmoved
+      and self.menuController:wheelmoved(dx, dy, mouse.x, mouse.y) then
+      return true
+    end
     local hoveredButton = self:getButtonAt(mouse.x, mouse.y)
     local overMinimizedButton = hoveredButton and hoveredButton.isMinimizedWindowButton == true
     if not overMinimizedButton then

@@ -117,6 +117,19 @@ local function handleAppContextMenuMouseReleased(app, x, y, button)
   return consumed
 end
 
+local function handleAppContextMenuWheel(app, x, y, dx, dy)
+  local consumed = false
+  eachAppContextMenu(app, function(menu)
+    if consumed or not (menu.isVisible and menu:isVisible()) then
+      return
+    end
+    if menu.wheelmoved and menu:wheelmoved(dx, dy, x, y) then
+      consumed = true
+    end
+  end)
+  return consumed
+end
+
 local function handleAppContextMenuMouseMoved(app, x, y)
   local visible = false
   eachAppContextMenu(app, function(menu)
@@ -474,6 +487,10 @@ function AppCoreController:wheelmoved(dx, dy)
   if ChrCanvasOnlyMode.isActive(self) then
     local mouse = ResolutionController:getScaledMouse(true)
     ChrCanvasOnlyMode.handleWheel(self, dx, dy, mouse.x, mouse.y)
+    return
+  end
+  local mouse = ResolutionController:getScaledMouse(true)
+  if handleAppContextMenuWheel(self, mouse.x, mouse.y, dx, dy) then
     return
   end
   if self.taskbar and self.taskbar.wheelmoved and self.taskbar:wheelmoved(dx, dy) then
