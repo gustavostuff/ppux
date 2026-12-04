@@ -170,6 +170,18 @@ function AppCoreController:showNametableBreakpointCalculatorModal()
   return true
 end
 
+function AppCoreController:showOptimizeTileUsageModal(report)
+  if not self.optimizeTileUsageModal then
+    return false
+  end
+  report = report or {}
+  self.optimizeTileUsageModal:show({
+    summary = report.summary,
+    lines = report.lines,
+  })
+  return self.optimizeTileUsageModal:isVisible()
+end
+
 function AppCoreController:showGalleryRomResultModal(ok, message, detail)
   if not self.galleryRomResultModal then
     return false

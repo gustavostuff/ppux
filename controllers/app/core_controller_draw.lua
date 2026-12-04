@@ -624,6 +624,9 @@ local function drawOverlays(app)
   if app.galleryRomResultModal then
     app.galleryRomResultModal:draw(app.canvas)
   end
+  if app.optimizeTileUsageModal then
+    app.optimizeTileUsageModal:draw(app.canvas)
+  end
   if app.romPaletteRoleModal then
     app.romPaletteRoleModal:draw(app.canvas)
   end

@@ -387,11 +387,13 @@ local function tileScreenRect(self, col, row, ctx)
 end
 
 --- layer: active tile layer (used for pattern_table 8x16 highlight span); defaults from activeLayer.
-local function getTileSelectionRect(self, col, row, ctx, layer)
+--- exactCell: highlight only this 8x8 cell. Pattern-table multi-select uses that so an
+--- unused tile does not paint its box over the used neighbor in an 8x16 pair.
+local function getTileSelectionRect(self, col, row, ctx, layer, exactCell)
   local topRow = row
   local rowSpan = 1
   layer = layer or (self.layers and self.layers[self.activeLayer or 1])
-  if tileLayerSelectionUsesVerticalPairHighlight(self, layer) then
+  if not exactCell and tileLayerSelectionUsesVerticalPairHighlight(self, layer) then
     topRow = getChr8x16TopRow(row)
     rowSpan = math.min(2, math.max(1, (self.rows or 0) - topRow))
   end
@@ -513,8 +515,9 @@ function Window:drawTileSelectionOverlays(isFocused)
           local zeroBased = idx - 1
           local col = zeroBased % (self.cols or 1)
           local row = math.floor(zeroBased / (self.cols or 1))
-          local rx, ry, rw, rh, topRow = getTileSelectionRect(self, col, row, overlayCtx, L)
-          local drawKey = string.format("%d:%d", col, topRow)
+          local exactCell = WindowCaps.isPatternTable(self)
+          local rx, ry, rw, rh, topRow = getTileSelectionRect(self, col, row, overlayCtx, L, exactCell)
+          local drawKey = exactCell and string.format("%d:%d", col, row) or string.format("%d:%d", col, topRow)
           if not drawnKeys[drawKey] then
             drawnKeys[drawKey] = true
             setOverlayColor(colors.white)

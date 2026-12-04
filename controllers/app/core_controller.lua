@@ -24,6 +24,7 @@ local RelocationPointerCalculatorModal = require("ui.modals.relocation_pointer_c
 local NametableBreakpointCalculatorModal = require("ui.modals.nametable_breakpoint_calculator_modal")
 local GalleryRomConfirmModal = require("ui.modals.gallery_rom_confirm_modal")
 local GalleryRomResultModal = require("ui.modals.gallery_rom_result_modal")
+local OptimizeTileUsageModal = require("ui.modals.optimize_tile_usage_modal")
 local RomPaletteRoleModal = require("ui.modals.rom_palette_role_modal")
 local TooltipController = require("controllers.ui.tooltip_controller")
 local ContextualMenuController = require("controllers.ui.contextual_menu_controller")
@@ -138,6 +139,7 @@ function AppCoreController.new()
   self.nametableBreakpointCalculatorModal = NametableBreakpointCalculatorModal.new()
   self.galleryRomConfirmModal = GalleryRomConfirmModal.new()
   self.galleryRomResultModal = GalleryRomResultModal.new()
+  self.optimizeTileUsageModal = OptimizeTileUsageModal.new()
   self.romPaletteRoleModal = RomPaletteRoleModal.new()
   self.taskbar = nil
   self.windowHeaderContextMenu = ContextualMenuController.new({

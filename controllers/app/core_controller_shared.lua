@@ -96,6 +96,7 @@ M.APP_MODAL_KEYS_IN_ORDER = {
   "textFieldDemoModal",
   "romPaletteRoleModal",
   "galleryRomResultModal",
+  "optimizeTileUsageModal",
   "galleryRomConfirmModal",
   "relocationPointerCalculatorModal",
   "nametableBreakpointCalculatorModal",

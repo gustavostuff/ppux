@@ -9,6 +9,7 @@ local PatternTableMapping = require("utils.pattern_table_mapping")
 local WindowCaps = require("controllers.window.window_capabilities")
 local ChrBankUiHelpers = require("controllers.chr.chr_bank_ui_helpers")
 local PatternTableDisplayController = require("controllers.game_art.pattern_table_display_controller")
+local OptimizeTileUsage = require("controllers.ppu.nametable_optimize_tile_usage_controller")
 
 return function(AppCoreController)
 
@@ -572,6 +573,175 @@ function AppCoreController:_selectAllReferencesFromContext(context)
   return true
 end
 
+function AppCoreController:_refreshLinkedPatternTables()
+  if self.wm then
+    PatternTableDisplayController.resolveLinkedPatternTableLayers(self.wm)
+  end
+end
+
+function AppCoreController:_ppuNametableAdvancedContext(context)
+  local win = context and context.win
+  local layer = context and context.layer
+  if not (win and win.kind == "ppu_frame" and layer and layer.kind == "tile") then
+    return nil
+  end
+  if layer._runtimePatternTableRefLayer == true then
+    return nil
+  end
+  local bytes = win.nametableBytes
+  if type(bytes) ~= "table" or #bytes == 0 then
+    return nil
+  end
+  return win, layer
+end
+
+function AppCoreController:_ppuAdvancedOptimizeEnabled(context)
+  self:_refreshLinkedPatternTables()
+  local _, layer = self:_ppuNametableAdvancedContext(context)
+  if not layer then
+    return false
+  end
+  return PatternTableMapping.validate(layer.patternTable) == true
+end
+
+--- The link copies pattern data from the pattern table window's first tile layer.
+local function linkedPatternTableLayer(ptWin)
+  local first = ptWin and ptWin.layers and ptWin.layers[1]
+  if first and first.kind == "tile" and type(first.patternTable) == "table" then
+    return first, 1
+  end
+  if not ptWin then
+    return nil, nil
+  end
+  local ptLayerIndex = (ptWin.getActiveLayerIndex and ptWin:getActiveLayerIndex()) or ptWin.activeLayer or 1
+  local ptLayer = (ptWin.getLayer and ptWin:getLayer(ptLayerIndex)) or (ptWin.layers and ptWin.layers[ptLayerIndex])
+  return ptLayer, ptLayerIndex
+end
+
+function AppCoreController:_ppuAdvancedSelectUnusedEnabled(context)
+  self:_refreshLinkedPatternTables()
+  local _, layer = self:_ppuNametableAdvancedContext(context)
+  if not layer then
+    return false
+  end
+  local ptWin = self:_resolveLinkedPatternTableWindow(context)
+  if not ptWin then
+    return false
+  end
+  local ptLayer = linkedPatternTableLayer(ptWin)
+  if not (ptLayer and ptLayer.kind == "tile" and type(ptLayer.patternTable) == "table") then
+    return false
+  end
+  local map = PpuRange.buildPatternTableMapAllowPartial(ptLayer.patternTable)
+  return type(map) == "table" and next(map) ~= nil
+end
+
+function AppCoreController:_selectUnusedInLinkedPatternTable(context)
+  if self.hideAppContextMenus then
+    self:hideAppContextMenus()
+  end
+  if not self:_ppuAdvancedSelectUnusedEnabled(context) then
+    self:setStatus("Link this layer to an open pattern table window first")
+    return false
+  end
+
+  local win = context.win
+  local layer = context.layer
+  local ptWin = self:_resolveLinkedPatternTableWindow(context)
+  local ptLayer, ptLayerIndex = linkedPatternTableLayer(ptWin)
+  local map = PpuRange.buildPatternTableMapAllowPartial(ptLayer and ptLayer.patternTable)
+  if type(map) ~= "table" or next(map) == nil then
+    self:setStatus("Linked pattern table has no tiles")
+    return false
+  end
+
+  local state = self.appEditState
+  if state and state.chrBanksBytes and ptLayer and type(ptLayer.patternTable) == "table" and type(ptLayer.patternTable.ranges) == "table" then
+    for _, range in ipairs(ptLayer.patternTable.ranges) do
+      PpuRange.foreachBankInPatternRange(range, function(bank)
+        bank = tonumber(bank)
+        if bank and state.chrBanksBytes[bank] then
+          BankViewController.ensureBankTiles(state, bank)
+        end
+      end)
+    end
+  end
+
+  local tilesPool = state and state.tilesPool or nil
+  local unused = OptimizeTileUsage.unusedLogicalIndices({
+    bytes = win.nametableBytes,
+    cols = win.cols,
+    rows = win.rows,
+    layer = layer,
+    map = map,
+    tilesPool = tilesPool,
+  })
+
+  if tilesPool then
+    PatternTableDisplayController.populateTileLayerItemsFromPatternTable(ptWin, ptLayerIndex, {
+      tilesPool = tilesPool,
+      appEditState = state,
+      wm = self.wm,
+      ensureTiles = function(bankIdx)
+        if state and state.chrBanksBytes and state.chrBanksBytes[bankIdx] then
+          BankViewController.ensureBankTiles(state, bankIdx)
+        end
+      end,
+    })
+  end
+
+  local cols = math.max(1, math.floor(tonumber(ptWin.cols) or 16))
+  local rows = math.max(1, math.floor(tonumber(ptWin.rows) or 16))
+  local layoutMode = (ptLayer and ptLayer.mode) or "8x8"
+  local maxPos = math.min(255, rows * cols - 1)
+  local selected = {}
+  local count = 0
+  local firstCol, firstRow = nil, nil
+  for pos = 0, maxPos do
+    local logical = BankViewController.chrOrderingIndexForGridPos(layoutMode, pos)
+    if unused[logical] then
+      local col = pos % cols
+      local row = math.floor(pos / cols)
+      selected[row * cols + col + 1] = true
+      count = count + 1
+      if not firstCol then
+        firstCol, firstRow = col, row
+      end
+    end
+  end
+
+  if ptWin.setActiveLayerIndex then
+    ptWin:setActiveLayerIndex(ptLayerIndex)
+  else
+    ptWin.activeLayer = ptLayerIndex
+  end
+
+  if count == 0 then
+    ptLayer.multiTileSelection = nil
+    activateWindowForJump(self.wm, ptWin)
+    self:setStatus("Every pattern table tile is used by this nametable")
+    return true
+  end
+
+  ptLayer.multiTileSelection = selected
+  Shared.scrollChrWindowToCell(ptWin, firstCol, firstRow)
+  if ptWin.setSelected then
+    local lm = ptLayer.mode or "8x8"
+    local selOpts = (lm == "8x16" or lm == "oddEven") and { exactChrTile = true } or nil
+    ptWin:setSelected(firstCol, firstRow, ptLayerIndex, selOpts)
+  end
+  if self.mode == "edit" and self._buildCtx then
+    self:_buildCtx().setMode("tile")
+  end
+  activateWindowForJump(self.wm, ptWin)
+  if count == 1 then
+    self:setStatus("Selected 1 unused pattern table tile")
+  else
+    self:setStatus(string.format("Selected %d unused pattern table tiles", count))
+  end
+  return true
+end
+
 function AppCoreController:_buildPpuTileContextMenuItems(context)
   local items = {
     {
@@ -612,7 +782,79 @@ function AppCoreController:_buildPpuTileContextMenuItems(context)
     self:_appendRemoveRomPaletteLinkMenuItem(items, context.win, context.layerIndex)
   end
   self:_appendPasteContextMenuItem(items, context)
+  if context and context.win and context.win.kind == "ppu_frame" and context.layer and context.layer.kind == "tile" then
+    local optimizeEnabled = self:_ppuAdvancedOptimizeEnabled(context)
+    local unusedEnabled = self:_ppuAdvancedSelectUnusedEnabled(context)
+    if optimizeEnabled or unusedEnabled then
+      items[#items + 1] = {
+        text = "Advanced",
+        menuGroup = "ppt_advanced",
+        children = {
+          {
+            text = "Optimize tile usage",
+            enabled = optimizeEnabled,
+            callback = function()
+              self:_optimizePpuNametableTileUsage(context)
+            end,
+          },
+          {
+            text = "Select unused in Pattern Table",
+            enabled = unusedEnabled,
+            callback = function()
+              self:_selectUnusedInLinkedPatternTable(context)
+            end,
+          },
+        },
+      }
+    end
+  end
   return items
+end
+
+function AppCoreController:_optimizePpuNametableTileUsage(context)
+  if self.hideAppContextMenus then
+    self:hideAppContextMenus()
+  end
+  if not (context and context.win and context.layerIndex) then
+    self:setStatus("No nametable layer to optimize")
+    return false
+  end
+
+  local win = context.win
+  local layerIndex = context.layerIndex
+  local layer = (win.getLayer and win:getLayer(layerIndex)) or context.layer
+  local state = self.appEditState
+  if state and state.chrBanksBytes and layer and type(layer.patternTable) == "table" and type(layer.patternTable.ranges) == "table" then
+    for _, range in ipairs(layer.patternTable.ranges) do
+      PpuRange.foreachBankInPatternRange(range, function(bank)
+        bank = tonumber(bank)
+        if bank and state.chrBanksBytes[bank] then
+          BankViewController.ensureBankTiles(state, bank)
+        end
+      end)
+    end
+  end
+
+  local tilesPool = state and state.tilesPool or nil
+  local beforeState = self.snapshotPpuFrameUndoState and self:snapshotPpuFrameUndoState(win, layerIndex) or nil
+  local report, err = OptimizeTileUsage.apply(win, layerIndex, tilesPool)
+  if not report then
+    self:setStatus(tostring(err or "Could not optimize tile usage"))
+    return false
+  end
+  if report.rewrittenCount > 0 and beforeState and self.pushPpuFrameNametableUndoIfChanged then
+    local afterState = self:snapshotPpuFrameUndoState(win, layerIndex)
+    self:pushPpuFrameNametableUndoIfChanged(win, layerIndex, beforeState, afterState)
+  end
+  -- Multi-tile highlights are hidden while painting. Leave edit mode so the new selection shows.
+  if report.rewrittenCount > 0 and self.mode == "edit" and self._buildCtx then
+    self:_buildCtx().setMode("tile")
+  end
+  if self.showOptimizeTileUsageModal then
+    self:showOptimizeTileUsageModal(report)
+  end
+  self:setStatus(report.summary)
+  return true
 end
 
 --- Remove one pattern-table tile range containing the given row-major logical index (0–255).
