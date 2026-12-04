@@ -16,6 +16,7 @@ local function shouldUseTileLayerCanvas(win)
   return WindowCaps.isStaticArt(win)
     or WindowCaps.isAnimationLike(win)
     or WindowCaps.isPatternTable(win)
+    or WindowCaps.isTextEditor(win)
 end
 
 local function lin(cols, col, row)

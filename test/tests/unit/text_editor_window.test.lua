@@ -1,0 +1,152 @@
+local Factory = require("controllers.game_art.window_factory_controller")
+local Builder = require("controllers.game_art.window_builder_controller")
+local LayoutIO = require("controllers.game_art.layout_io_controller")
+local Brush = require("controllers.input_support.brush_controller")
+local TextEditorToolbar = require("ui.toolbars.text_editor_toolbar")
+local TaskbarHelpers = require("ui.taskbar.helpers")
+
+local EARTH = "31 33 32 30 00 01 2C 04 2C 00 00 00 00 00 FE 12 00 1E 2A 24 25 16 23 1A 20 26 24 00 1E 16 25 16 20 23 1A 25 16 00 FE 1D 12 1F 15 24 00 1A 1F 00 25 19 16 00 07 12 1D 26 18 12 00 FE 12 23 14 19 1A 21 16 1D 12 18 20 2C FF"
+
+describe("text_editor_window.lua", function()
+  it("lays the Konami stream on a 32x30 nametable", function()
+    local win = Factory.createTextEditorWindow({
+      id = "text_meteor",
+      title = "Text: Meteorite",
+      x = 8,
+      y = 36,
+      zoom = 2,
+      textBytes = EARTH,
+    })
+
+    expect(win.kind).toBe("text_editor")
+    expect(win.codec).toBe("konami_text_0")
+    expect(win.readOnly).toBe(true)
+    expect(win.cols).toBe(32)
+    expect(win.rows).toBe(30)
+    expect(win.layers[1].kind).toBe("tile")
+    expect(win:byteAt(0, 0)).toBe(0x31)
+    expect(win:byteAt(0, 29)).toBe(0)
+    expect(win:charAt(0, 0)).toBe("2")
+    expect(win:charAt(4, 0)).toBe(nil)
+    expect(win:charAt(5, 0)).toBe("A")
+    expect(win:charAt(13, 2)).toBe("G")
+    expect(win:charAt(18, 2)).toBe("A")
+    expect(Brush.paintPixel({ brushSize = 1 }, win, 0, 0, 0, 0, false)).toBe(false)
+    expect(TaskbarHelpers.getTaskbarIconKeyForWindow(win)).toBe("text_editor")
+  end)
+
+  it("keeps a blank cell for a byte this font does not define", function()
+    local win = Factory.createTextEditorWindow({
+      textBytes = { 0x12, 0x50, 0x13, 0xFF },
+    })
+    expect(win.cols).toBe(32)
+    expect(win:byteAt(0, 0)).toBe(0x12)
+    expect(win:byteAt(1, 0)).toBe(0x50)
+    expect(win:byteAt(2, 0)).toBe(0x13)
+    expect(win:charAt(0, 0)).toBe("A")
+    expect(win:charAt(1, 0)).toBe(nil)
+    expect(win:charAt(2, 0)).toBe("B")
+  end)
+
+  it("places the pattern table tile for each nametable cell", function()
+    local digit = { marker = "chr-2631" }
+    local blank = { marker = "chr-blank" }
+    local pool = { [16] = {} }
+    for chrIndex = 128, 191 do
+      pool[16][chrIndex] = blank
+    end
+    pool[16][128 + 0x31] = digit
+
+    local pt = {
+      layers = {
+        {
+          patternTable = {
+            ranges = {
+              { bank = 16, from = 128, to = 191 },
+            },
+          },
+        },
+      },
+    }
+    local win = Factory.createTextEditorWindow({
+      textBytes = EARTH,
+      linkedPatternTableWindowId = "pattern_table_id_cards",
+    })
+    win:syncTilesFromPatternTable({
+      wm = {
+        findWindowById = function(_, id)
+          if id == "pattern_table_id_cards" then
+            return pt
+          end
+          return nil
+        end,
+      },
+      appEditState = { tilesPool = pool },
+    })
+
+    expect(win.layers[1].linkedPatternTableWindowId).toBe("pattern_table_id_cards")
+    expect(win:get(0, 0)).toBe(digit)
+    expect(win:get(4, 0)).toBe(blank)
+    expect(win:get(0, 29)).toBe(blank)
+  end)
+
+  it("ignores a stream that is not konami_text_0", function()
+    local win = Factory.createTextEditorWindow({
+      codec = "some_other_text",
+      textBytes = EARTH,
+    })
+    expect(win.codec).toBe("konami_text_0")
+    expect(#win.textBytes).toBe(0)
+    expect(win:charAt(0, 0)).toBe(nil)
+  end)
+
+  it("saves the bytes and restores the same characters", function()
+    local wm = require("controllers.window.window_controller").new()
+    local win = Factory.createTextEditorWindow({
+      id = "text_meteor",
+      title = "Text: Meteorite",
+      x = 8,
+      y = 36,
+      zoom = 1,
+      textBytes = EARTH,
+      linkedPatternTableWindowId = "pattern_table_id_cards",
+    })
+    wm:add(win)
+
+    local snapshot = LayoutIO.snapshotLayout(wm, nil, 1)
+    local entry = snapshot.windows[1]
+    expect(entry.kind).toBe("text_editor")
+    expect(entry.codec).toBe("konami_text_0")
+    expect(entry.cols).toBe(32)
+    expect(entry.rows).toBe(30)
+    expect(entry.linkedPatternTableWindowId).toBe("pattern_table_id_cards")
+    expect(entry.textBytes.kind).toBe("byte_blob")
+    expect(entry.layers).toBe(nil)
+
+    local built = Builder.buildWindowsFromLayout(snapshot, {
+      wm = require("controllers.window.window_controller").new(),
+      tilesPool = {},
+      ensureTiles = function() end,
+      romRaw = "",
+    })
+    local restored = built.windowsById.text_meteor
+    expect(restored).toBeTruthy()
+    expect(restored.rows).toBe(30)
+    expect(restored.cols).toBe(32)
+    expect(restored.layers[1].linkedPatternTableWindowId).toBe("pattern_table_id_cards")
+    expect(restored:charAt(0, 0)).toBe("2")
+    expect(restored:charAt(13, 2)).toBe("G")
+    expect(restored:charAt(14, 2)).toBe("A")
+    expect(restored:charAt(15, 2)).toBe("L")
+    expect(restored:charAt(16, 2)).toBe("U")
+    expect(restored:charAt(17, 2)).toBe("G")
+    expect(restored:charAt(18, 2)).toBe("A")
+  end)
+
+  it("builds a toolbar with no buttons and no strip height", function()
+    local win = Factory.createTextEditorWindow({ textBytes = { 0xFF } })
+    local toolbar = TextEditorToolbar.new(win, {}, {})
+    expect(#toolbar.buttons).toBe(0)
+    expect(toolbar:_getToolbarHeight(15)).toBe(0)
+  end)
+end)

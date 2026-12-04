@@ -63,6 +63,7 @@ local NEW_WINDOW_ICON_SHEETS_BY_KEY = {
   ppu_frame = "icon_ppu_frame_window",
   pattern_table = "icon_pattern_table_window",
   sketch_canvas = "icon_sketch_canvas_window",
+  text_editor = "icon_text_editor_window",
   palette = "icon_palette_window",
   rom_palette = "icon_rom_palette_window",
   generic = "icon_generic_window",

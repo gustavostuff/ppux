@@ -12,6 +12,7 @@ local PaletteToolbar = require("ui.toolbars.palette_toolbar")
 local RomPaletteToolbar = require("ui.toolbars.rom_palette_toolbar")
 local ChrToolbar = require("ui.toolbars.chr_toolbar")
 local CrtViewerToolbar = require("ui.toolbars.crt_viewer_toolbar")
+local TextEditorToolbar = require("ui.toolbars.text_editor_toolbar")
 local DebugController = require("controllers.dev.debug_controller")
 local WindowCaps = require("controllers.window.window_capabilities")
 
@@ -53,6 +54,8 @@ function ToolbarController.createSpecializedToolbar(window, ctx, windowControlle
     return RomPaletteToolbar.new(window, ctx, windowController)
   elseif WindowCaps.isCrtLens(window) then
     return CrtViewerToolbar.new(window, ctx, windowController)
+  elseif WindowCaps.isTextEditor(window) then
+    return TextEditorToolbar.new(window, ctx, windowController)
   end
 
   -- Other window types don't have specialized toolbars yet

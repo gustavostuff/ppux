@@ -112,6 +112,9 @@ function M.buildWindowsFromLayout(layout, opts)
     oam_animation = function(w)
       return GameArtWindowFactoryController.createOamAnimationWindow(w, tilesPool, ensureTiles)
     end,
+    text_editor = function(w)
+      return GameArtWindowFactoryController.createTextEditorWindow(w)
+    end,
   }
 
   local windowsById = {}

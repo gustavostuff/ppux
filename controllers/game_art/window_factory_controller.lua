@@ -8,6 +8,7 @@ local RomPaletteWindow = require("ui.windows_system.rom_palette_window")
 local PPUFrameWindow = require("ui.windows_system.ppu_frame_window")
 local SketchCanvasWindow = require("ui.windows_system.sketch_canvas_window")
 local PatternTableWindow = require("ui.windows_system.pattern_table_window")
+local TextEditorWindow = require("ui.windows_system.text_editor_window")
 
 local SpriteController = require("controllers.sprite.sprite_controller")
 local NametableTilesController = require("controllers.ppu.nametable_tiles_controller")
@@ -637,6 +638,25 @@ function M.createPPUFrameWindow(w, tilesPool, ensureTiles, romRaw)
     win:removePatternReferenceLayers()
   end
   win.activeLayer = w.activeLayer or 1
+  return win
+end
+
+function M.createTextEditorWindow(w)
+  local bytes = {}
+  if w.codec == nil or w.codec == TextEditorWindow.CODEC then
+    bytes = TextEditorWindow.bytesFromSpec(w.textBytes)
+  end
+  local win = TextEditorWindow.new(w.x, w.y, layoutZoomOrDefault(w.zoom, 1), {
+    title = w.title,
+    cellW = layoutCellDim(w.cellW, 8),
+    cellH = layoutCellDim(w.cellH, 8),
+    textBytes = bytes,
+    visibleCols = w.visibleCols,
+    visibleRows = w.visibleRows,
+    linkedPatternTableWindowId = w.linkedPatternTableWindowId,
+  })
+  win._id = w.id
+  win.codec = TextEditorWindow.CODEC
   return win
 end
 

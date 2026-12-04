@@ -1454,6 +1454,11 @@ drawNormalWindow = function(app, w, wm)
       w:drawGrid()
     end
   elseif WindowCaps.isChrLike(w) and drawChrBankLayer(app, w, w:getActiveLayerIndex() or 1) then
+  elseif WindowCaps.isTextEditor(w) then
+    if w.syncTilesFromPatternTable then
+      w:syncTilesFromPatternTable(app)
+    end
+    drawTileLayer(app, w, w:getActiveLayerIndex() or 1, isFocused)
   else
     local layers = w.layers or {}
     local drawOrder

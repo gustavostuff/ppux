@@ -1,0 +1,231 @@
+-- text_editor_window.lua
+-- Read-only Konami text stream (konami_text_0) on a nametable-sized tile layer.
+-- The grid is 32x30, the same size as a PPU frame nametable. Each byte is a
+-- pattern-table slot. Drawing uses that slot's CHR tile from the linked pattern
+-- table. The window does not check that the pixels look like a letter.
+
+local Window = require("ui.windows_system.window")
+local KonamiText = require("codecs.konami_text_0")
+local PatternTableMapping = require("utils.pattern_table_mapping")
+local PpuRange = require("controllers.app.ppu_frame_range_helpers")
+
+local TextEditorWindow = setmetatable({}, { __index = Window })
+TextEditorWindow.__index = TextEditorWindow
+
+TextEditorWindow.CODEC = "konami_text_0"
+TextEditorWindow.COLS = 32
+TextEditorWindow.ROWS = 30
+
+local function copyBytes(bytes)
+  local out = {}
+  if type(bytes) ~= "table" then
+    return out
+  end
+  for i = 1, #bytes do
+    local n = tonumber(bytes[i])
+    if n then
+      out[#out + 1] = math.floor(n) % 256
+    end
+  end
+  return out
+end
+
+--- Project field: hex text, a 1-based byte array, or a layout byte_blob.
+function TextEditorWindow.bytesFromSpec(value)
+  if type(value) == "string" then
+    local bytes = {}
+    for hex in value:gmatch("%x%x") do
+      bytes[#bytes + 1] = tonumber(hex, 16)
+    end
+    return bytes
+  end
+  if type(value) ~= "table" then
+    return {}
+  end
+  if value.kind == "byte_blob" then
+    local LayoutIO = require("controllers.game_art.layout_io_controller")
+    local decoded = LayoutIO.decodeByteBlob(value)
+    return copyBytes(decoded)
+  end
+  return copyBytes(value)
+end
+
+local function linesFromBytes(bytes)
+  local lines = { {} }
+  for i = 1, #bytes do
+    local byte = bytes[i]
+    if byte == KonamiText.TERMINATOR then
+      break
+    end
+    if byte == KonamiText.NEWLINE then
+      lines[#lines + 1] = {}
+    else
+      local row = lines[#lines]
+      -- Empty string when this variant has no character for the byte. The cell stays put.
+      row[#row + 1] = KonamiText.char_for(byte) or ""
+    end
+  end
+  if #lines > 1 and #lines[#lines] == 0 then
+    lines[#lines] = nil
+  end
+  if #lines == 0 then
+    lines[1] = {}
+  end
+  return lines
+end
+
+--- Stamp the stream onto a 32x30 nametable. $FE moves to the next row. $FF stops.
+--- Cells the stream does not cover stay $00, the blank pattern-table slot.
+local function buildGridBytes(bytes)
+  local cols = TextEditorWindow.COLS
+  local rows = TextEditorWindow.ROWS
+  local grid = {}
+  for i = 1, cols * rows do
+    grid[i] = 0
+  end
+  local col, row = 0, 0
+  for i = 1, #bytes do
+    local byte = bytes[i]
+    if byte == KonamiText.TERMINATOR then
+      break
+    end
+    if byte == KonamiText.NEWLINE then
+      row = row + 1
+      col = 0
+    else
+      if col < cols and row < rows then
+        grid[row * cols + col + 1] = byte
+      end
+      col = col + 1
+    end
+  end
+  return grid
+end
+
+function TextEditorWindow.new(x, y, zoom, data)
+  data = data or {}
+  local cols = TextEditorWindow.COLS
+  local rows = TextEditorWindow.ROWS
+  local self = Window.new(x or 0, y or 0, data.cellW or 8, data.cellH or 8, cols, rows, zoom or 1, {
+    title = data.title or "Text",
+    resizable = true,
+    visibleCols = data.visibleCols or cols,
+    visibleRows = data.visibleRows or rows,
+  })
+  setmetatable(self, TextEditorWindow)
+
+  self.kind = "text_editor"
+  self.codec = TextEditorWindow.CODEC
+  self.readOnly = true
+  self.showGrid = "none"
+  local layer = self.layers[1]
+  layer.kind = "tile"
+  layer.mode = "8x8"
+  layer.name = "Text"
+  layer.items = {}
+  if type(data.linkedPatternTableWindowId) == "string" and data.linkedPatternTableWindowId ~= "" then
+    layer.linkedPatternTableWindowId = data.linkedPatternTableWindowId
+  end
+  self._textLines = { {} }
+  self._gridBytes = buildGridBytes({})
+  self.textBytes = {}
+  self:setTextBytes(data.textBytes)
+
+  return self
+end
+
+function TextEditorWindow:setTextBytes(bytes)
+  self.textBytes = copyBytes(bytes)
+  self._textLines = linesFromBytes(self.textBytes)
+  self._gridBytes = buildGridBytes(self.textBytes)
+  self._patternTilesStamp = nil
+end
+
+--- Pattern-table slot for a 0-based nametable cell. Outside the grid returns nil.
+function TextEditorWindow:byteAt(col, row)
+  col = math.floor(tonumber(col) or -1)
+  row = math.floor(tonumber(row) or -1)
+  if col < 0 or row < 0 or col >= self.cols or row >= self.rows then
+    return nil
+  end
+  local grid = self._gridBytes
+  if not grid then
+    return 0
+  end
+  return grid[row * self.cols + col + 1] or 0
+end
+
+--- Character for a 0-based cell of the text block. Space and unknown bytes return nil.
+function TextEditorWindow:charAt(col, row)
+  local line = self._textLines and self._textLines[(row or 0) + 1]
+  if not line then
+    return nil
+  end
+  local char = line[(col or 0) + 1]
+  if char == nil or char == "" or char == " " then
+    return nil
+  end
+  return char
+end
+
+local function ensurePatternBanks(app, patternTable)
+  local state = app and app.appEditState
+  if not (state and state.chrBanksBytes and type(patternTable) == "table") then
+    return
+  end
+  local BankViewController = require("controllers.chr.bank_view_controller")
+  for _, range in ipairs(patternTable.ranges or {}) do
+    PpuRange.foreachBankInPatternRange(range, function(bank)
+      bank = tonumber(bank)
+      if bank and state.chrBanksBytes[bank] then
+        BankViewController.ensureBankTiles(state, bank)
+      end
+    end)
+  end
+end
+
+--- Place the CHR tile for every nametable cell, taken from the linked pattern table.
+function TextEditorWindow:syncTilesFromPatternTable(app)
+  local layer = self.layers and self.layers[1]
+  local linkedId = layer and layer.linkedPatternTableWindowId
+  if type(linkedId) ~= "string" or linkedId == "" then
+    return
+  end
+  local wm = app and app.wm
+  local pt = wm and wm.findWindowById and wm:findWindowById(linkedId)
+  local ptLayer = pt and pt.layers and pt.layers[1]
+  local patternTable = ptLayer and ptLayer.patternTable
+  if type(patternTable) ~= "table" then
+    return
+  end
+  if self._patternTilesStamp == patternTable then
+    return
+  end
+
+  ensurePatternBanks(app, patternTable)
+  local map = PpuRange.buildPatternTableMapAllowPartial(patternTable)
+  local pool = app and app.appEditState and app.appEditState.tilesPool
+  local grid = self._gridBytes or {}
+  local missing = false
+  for row = 0, self.rows - 1 do
+    for col = 0, self.cols - 1 do
+      local byte = grid[row * self.cols + col + 1] or 0
+      local tile = nil
+      if type(map) == "table" then
+        tile = PatternTableMapping.resolveTileFromMap(pool, map, byte)
+      end
+      if tile == nil then
+        missing = true
+      end
+      local idx = row * self.cols + col + 1
+      if layer.items[idx] ~= tile then
+        self:set(col, row, tile, 1)
+      end
+    end
+  end
+  if not missing then
+    self._patternTilesStamp = patternTable
+  end
+end
+
+return TextEditorWindow

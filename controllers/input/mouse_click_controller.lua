@@ -970,6 +970,11 @@ local function handleEditModeClick(env, button, x, y, win, wm)
 
   if win.isPalette then return true end
 
+  if WindowCaps.isTextEditor(win) then
+    ctx.setPainting(false)
+    return true
+  end
+
   -- Sketch pixel selection is handled earlier (left + right) via handleSketchPixelSelectionClick.
 
   -- Sketch color mask: hold C + click samples that pixel and masks all matches.
@@ -1159,6 +1164,10 @@ local function handleTileSelection(env, button, x, y, win, wm)
   end
 
   wm:setFocus(win)
+
+  if WindowCaps.isTextEditor(win) then
+    return true
+  end
 
   local activeIdx = win:getActiveLayerIndex()
   local tileLayerIdx = activeIdx

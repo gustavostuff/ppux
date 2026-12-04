@@ -848,6 +848,25 @@ function M.snapshotLayout(wm, bankWindow, currentBank, appOpt, opts)
           items = {},
         }
       end
+    elseif entry.kind == "text_editor" then
+      entry.codec = "konami_text_0"
+      entry.activeLayer = 1
+      local textLayer = w.layers and w.layers[1]
+      local linkedId = textLayer and textLayer.linkedPatternTableWindowId
+      if type(linkedId) == "string" and linkedId ~= "" then
+        entry.linkedPatternTableWindowId = linkedId
+      end
+      if type(w.textBytes) == "table" and #w.textBytes > 0 then
+        local blob, blobErr = M.encodeByteBlob(w.textBytes, #w.textBytes)
+        if blob then
+          entry.textBytes = blob
+        else
+          DebugController.log("warning", "LAYOUT", "textBytes blob encode failed: %s", tostring(blobErr))
+          entry.textBytes = TableUtils.deepcopy(w.textBytes)
+        end
+      else
+        entry.textBytes = {}
+      end
     else
       entry.activeLayer = w.activeLayer or 1
       entry.layers = {}

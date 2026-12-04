@@ -989,6 +989,10 @@ function M.paintPixel(app, win, col, row, lx, ly, pickOnly)
   local startedAt = (not pickOnly) and LoveCompat.getTime() or nil
   pickOnly = pickOnly or false
 
+  if WindowCaps.isTextEditor(win) then
+    return false
+  end
+
   -- Tile mode shows packed nametable mirror; paint stays on the buffer in edit mode.
   if (not pickOnly)
     and WindowCaps.isSketchReflectNametable(win)
