@@ -357,6 +357,12 @@ local function collectPatternTableIdsForFocusedConsumer(win)
     if type(id) == "string" and id ~= "" then
       ids[id] = true
     end
+  elseif WindowCaps.isTextEditor(win) then
+    local layer = win.layers and win.layers[1]
+    local id = layer and layer.linkedPatternTableWindowId
+    if type(id) == "string" and id ~= "" then
+      ids[id] = true
+    end
   elseif WindowCaps.isPpuFrame(win) then
     local idx = (win.getActiveLayerIndex and win:getActiveLayerIndex()) or win.activeLayer or 1
     local layer = win.layers and win.layers[idx]
@@ -419,7 +425,7 @@ local function refreshPatternRevealForWindow(app, wm, win)
     return
   end
 
-  if WindowCaps.isPpuFrame(win) or WindowCaps.isOamAnimation(win) or WindowCaps.isSketchCanvas(win) then
+  if WindowCaps.isPpuFrame(win) or WindowCaps.isOamAnimation(win) or WindowCaps.isSketchCanvas(win) or WindowCaps.isTextEditor(win) then
     for id in pairs(collectPatternTableIdsForFocusedConsumer(win)) do
       local ptWin = wm.findWindowById and wm:findWindowById(id)
       if ptWin and isLinkWindowEligible(ptWin) and WindowCaps.isPatternTable(ptWin) then

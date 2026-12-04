@@ -163,6 +163,33 @@ describe("window_link_badge_controller.lua", function()
     expect(undoEvents[1].actions[1].afterLinkedId).toBe(pt._id)
   end)
 
+  it("links a pattern table badge to a text editor background badge", function()
+    local TextEditorWindow = require("ui.windows_system.text_editor_window")
+    local wm = WM.new()
+    local pt = wm:createPatternTableWindow({ title = "PT" })
+    local textA = wm:finalizeNewWindow(TextEditorWindow.new(8, 36, 1, { title = "Text A" }))
+    local textB = wm:finalizeNewWindow(TextEditorWindow.new(8, 140, 1, { title = "Text B" }))
+    pt.layers[1].patternTable = { ranges = { { from = 0, to = 255, bank = 1, page = 1 } } }
+
+    local app = {
+      wm = wm,
+      setStatus = function() end,
+      _afterPatternTableLinkChange = function() end,
+      undoRedo = { addPatternTableLinkEvent = function() return true end },
+    }
+
+    expect(Badge.canLinkWindows(pt, "pattern_source", textA, "ppu_pattern_bg", app)).toBe(true)
+    expect(Badge.canLinkWindows(pt, "pattern_source", textA, "layout_palette", app)).toBe(false)
+    expect(Badge.applyLink(app, pt, "pattern_source", textA, "ppu_pattern_bg")).toBe(true)
+    expect(textA.layers[1].linkedPatternTableWindowId).toBe(pt._id)
+
+    expect(Badge.canLinkWindows(textA, "ppu_pattern_bg", textB, "ppu_pattern_bg", app)).toBe(true)
+    expect(Badge.applyLink(app, textA, "ppu_pattern_bg", textB, "ppu_pattern_bg")).toBe(true)
+    expect(textB.layers[1].linkedPatternTableWindowId).toBe(pt._id)
+    local movedAway = textA.layers[1].linkedPatternTableWindowId
+    expect(movedAway == nil or movedAway == "").toBe(true)
+  end)
+
   it("uses slot role colors for drag preview (not legal/illegal green/red)", function()
     expect(Visual.semanticColorForSlot("ppu_pattern_bg")).toBe(colors.red)
     expect(Visual.semanticColorForSlot("ppu_pattern_sprite")).toBe(colors.green)

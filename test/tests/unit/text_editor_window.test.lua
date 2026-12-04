@@ -104,6 +104,15 @@ describe("text_editor_window.lua", function()
       textBytes = EARTH,
       linkedPatternTableWindowId = "pattern_table_id_cards",
     })
+    local dirtyMarks = 0
+    local prevCtx = rawget(_G, "ctx")
+    rawset(_G, "ctx", {
+      app = {
+        markTileInvalidationIndexDirty = function()
+          dirtyMarks = dirtyMarks + 1
+        end,
+      },
+    })
     win:syncTilesFromPatternTable({
       wm = {
         findWindowById = function(_, id)
@@ -120,6 +129,29 @@ describe("text_editor_window.lua", function()
     expect(win:get(0, 0)).toBe(digit)
     expect(win:get(4, 0)).toBe(blank)
     expect(win:get(0, 29)).toBe(blank)
+    expect(dirtyMarks).toBe(1)
+
+    win:syncTilesFromPatternTable({
+      wm = {
+        findWindowById = function(_, id)
+          if id == "pattern_table_id_cards" then
+            return pt
+          end
+          return nil
+        end,
+      },
+      appEditState = { tilesPool = pool },
+    })
+    expect(dirtyMarks).toBe(1)
+
+    win.layers[1].linkedPatternTableWindowId = nil
+    win:syncTilesFromPatternTable({
+      wm = { findWindowById = function() return pt end },
+      appEditState = { tilesPool = pool },
+    })
+    expect(win:get(0, 0)).toBe(nil)
+    expect(dirtyMarks).toBe(2)
+    rawset(_G, "ctx", prevCtx)
   end)
 
   it("ignores a stream that is not konami_text_0", function()

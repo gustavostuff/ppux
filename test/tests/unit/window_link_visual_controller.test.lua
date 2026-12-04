@@ -227,6 +227,44 @@ describe("window_link_visual_controller.lua", function()
     expect(layouts[sketch].ppu_palette).toBeTruthy()
   end)
 
+  it("gives a text editor the background pattern-table badge", function()
+    local TextEditorWindow = require("ui.windows_system.text_editor_window")
+    local wm = WM.new()
+    local pt = wm:createPatternTableWindow({ title = "PT", x = 300, y = 40 })
+    local text = wm:finalizeNewWindow(TextEditorWindow.new(40, 40, 1, {
+      title = "Text",
+      linkedPatternTableWindowId = pt._id,
+    }))
+
+    local app = {
+      wm = wm,
+      windowLinksMode = "always",
+      canvas = { getWidth = function() return 640 end, getHeight = function() return 360 end },
+    }
+
+    expect(LinkVisual.ppuPatternBgLinked(text, wm)).toBe(true)
+    expect(LinkVisual.innerColorForSlot(text, "ppu_pattern_bg", wm)[1]).toBe(colors.red[1])
+
+    local edges = LinkVisual.collectWindowLinkEdges(app)
+    local sawPattern = false
+    for _, edge in ipairs(edges) do
+      if edge.toWin == text and edge.toSlot == "ppu_pattern_bg" and edge.fromWin == pt then
+        sawPattern = true
+        expect(edge.color).toBe(colors.red)
+      end
+    end
+    expect(sawPattern).toBe(true)
+
+    local layouts = LinkVisual.buildAnchorLayouts(app, edges)
+    expect(layouts[text]).toBeTruthy()
+    expect(layouts[text].ppu_pattern_bg).toBeTruthy()
+    expect(layouts[text].ppu_pattern_sprite).toBeNil()
+    expect(layouts[text].ppu_palette).toBeNil()
+    expect(layouts[text].oam_pattern).toBeNil()
+    local hx = text:getHeaderRect()
+    expect(layouts[text].ppu_pattern_bg.cx < hx).toBe(true)
+  end)
+
   it("uses brown for pattern-table handles linked to both BG and sprite layers", function()
     local wm = WM.new()
     local pt = wm:createPatternTableWindow({ title = "PT", x = 10, y = 10 })

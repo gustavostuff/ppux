@@ -7,6 +7,7 @@
 local Window = require("ui.windows_system.window")
 local KonamiText = require("codecs.konami_text_0")
 local PatternTableMapping = require("utils.pattern_table_mapping")
+local TileInvalidationIndex = require("controllers.app.tile_invalidation_index")
 local PpuRange = require("controllers.app.ppu_frame_range_helpers")
 
 local TextEditorWindow = setmetatable({}, { __index = Window })
@@ -209,11 +210,36 @@ local function ensurePatternBanks(app, patternTable)
   end
 end
 
+local function clearPatternTiles(self, layer)
+  if not layer then
+    return
+  end
+  local hasItems = false
+  if type(layer.items) == "table" then
+    for _, item in pairs(layer.items) do
+      if item ~= nil then
+        hasItems = true
+        break
+      end
+    end
+  end
+  if self._patternTilesStamp == nil and not hasItems then
+    return
+  end
+  layer.items = {}
+  self._patternTilesStamp = nil
+  if self.invalidateTileLayerCanvas then
+    self:invalidateTileLayerCanvas(1)
+  end
+  TileInvalidationIndex.markDirtyFromCtx()
+end
+
 --- Place the CHR tile for every nametable cell, taken from the linked pattern table.
 function TextEditorWindow:syncTilesFromPatternTable(app)
   local layer = self.layers and self.layers[1]
   local linkedId = layer and layer.linkedPatternTableWindowId
   if type(linkedId) ~= "string" or linkedId == "" then
+    clearPatternTiles(self, layer)
     return
   end
   local wm = app and app.wm
@@ -232,6 +258,7 @@ function TextEditorWindow:syncTilesFromPatternTable(app)
   local pool = app and app.appEditState and app.appEditState.tilesPool
   local grid = self._gridBytes or {}
   local missing = false
+  local changed = false
   for row = 0, self.rows - 1 do
     for col = 0, self.cols - 1 do
       local byte = grid[row * self.cols + col + 1] or 0
@@ -245,8 +272,13 @@ function TextEditorWindow:syncTilesFromPatternTable(app)
       local idx = row * self.cols + col + 1
       if layer.items[idx] ~= tile then
         self:set(col, row, tile, 1)
+        changed = true
       end
     end
+  end
+  if changed then
+    -- CHR pixel edits find these cells through the shared tile index.
+    TileInvalidationIndex.markDirtyFromCtx()
   end
   if not missing then
     self._patternTilesStamp = patternTable

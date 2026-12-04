@@ -323,6 +323,9 @@ local function canLinkPatternSourceDest(ptWin, consumer, destSlot)
     if WindowCaps.isPpuFrame(consumer) and findPpuNametableTileLayerIndex(consumer) then
       return true
     end
+    if WindowCaps.isTextEditor(consumer) and findPpuNametableTileLayerIndex(consumer) then
+      return true
+    end
     return false, "No background layer"
   end
   if destSlot == "ppu_pattern_sprite" then
@@ -850,6 +853,9 @@ local function destinationSlotsForWindow(win)
   end
   if WindowCaps.isOamAnimation(win) then
     return { "oam_pattern", "layout_palette" }
+  end
+  if WindowCaps.isTextEditor(win) then
+    return { "ppu_pattern_bg" }
   end
   if WindowCaps.isRomPaletteWindow(win) then
     return { PALETTE_SOURCE }

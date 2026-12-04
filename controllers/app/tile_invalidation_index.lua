@@ -113,6 +113,12 @@ local function layerItemKeySet(layer)
   return set
 end
 
+local function windowIndexesTileLayerCanvas(win)
+  return WindowCaps.isStaticOrAnimationArt(win)
+    or WindowCaps.isPatternTable(win)
+    or WindowCaps.isTextEditor(win)
+end
+
 local function addUniqueFallback(list, win, li)
   for _, entry in ipairs(list) do
     if entry.win == win and entry.li == li then
@@ -209,9 +215,7 @@ function M.rebuild(wm)
         end
       end
 
-      if win.invalidateTileLayerCanvas
-        and (WindowCaps.isStaticOrAnimationArt(win) or WindowCaps.isPatternTable(win))
-      then
+      if win.invalidateTileLayerCanvas and windowIndexesTileLayerCanvas(win) then
         local cols = win.cols or 32
         for li, layer in ipairs(win.layers) do
           if layer and layer.kind == "tile" and layer.items then
@@ -380,7 +384,7 @@ function M.scanInvalidateTileLayer(wm, bank, tile)
     if win
       and win.layers
       and win.invalidateTileLayerCanvas
-      and (WindowCaps.isStaticOrAnimationArt(win) or WindowCaps.isPatternTable(win))
+      and windowIndexesTileLayerCanvas(win)
     then
       for li, layer in ipairs(win.layers) do
         if layer and layer.kind == "tile" and layer.items then

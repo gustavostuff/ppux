@@ -328,6 +328,8 @@ local function orderedActiveSlots(win, slotSet)
     order = { PATTERN_TABLE_SLOT }
   elseif WindowCaps.isOamAnimation(win) then
     order = OAM_SLOTS
+  elseif WindowCaps.isTextEditor(win) then
+    order = { "ppu_pattern_bg" }
   elseif WindowCaps.isRomPaletteWindow(win) then
     order = { "palette_source" }
   elseif isPaletteOnlyConsumer(win) then
@@ -721,6 +723,10 @@ function M.innerColorForSlot(win, slot, wm)
     return M.oamPatternLinked(win, wm) and colors.green or colors.transparent
   end
 
+  if WindowCaps.isTextEditor(win) and slot == "ppu_pattern_bg" then
+    return M.ppuPatternBgLinked(win, wm) and colors.red or colors.transparent
+  end
+
   return colors.transparent
 end
 
@@ -763,6 +769,10 @@ function M.buildAnchorLayouts(app, edges)
         if WindowLinkVisibility.shouldShowSlot(app, slot) then
           needSlot(win, slot)
         end
+      end
+    elseif WindowCaps.isTextEditor(win) then
+      if WindowLinkVisibility.shouldShowSlot(app, "ppu_pattern_bg") then
+        needSlot(win, "ppu_pattern_bg")
       end
     elseif WindowCaps.isRomPaletteWindow(win) then
       needSlot(win, "palette_source")
@@ -1042,6 +1052,9 @@ local function patternConsumerAnchorSlot(win, layer)
   end
   if WindowCaps.isOamAnimation(win) and layer and layer.kind == "sprite" then
     return "oam_pattern"
+  end
+  if WindowCaps.isTextEditor(win) and layer and layer.kind == "tile" and layer._runtimePatternTableRefLayer ~= true then
+    return "ppu_pattern_bg"
   end
   return nil
 end
