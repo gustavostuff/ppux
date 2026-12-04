@@ -1,6 +1,20 @@
 local PaletteEdit = require("utils.palette_edit_helpers")
+local Palettes = require("palettes")
 
 describe("palette_edit_helpers.lua", function()
+  it("uses the 64-color 16x4 NES grid", function()
+    local palette = Palettes.smooth_fbx
+    local count = 0
+    for hi = 0, 3 do
+      for lo = 0, 15 do
+        local code = string.format("%02X", hi * 16 + lo)
+        expect(palette[code]).toBeTruthy()
+        count = count + 1
+      end
+    end
+    expect(count).toBe(64)
+  end)
+
   it("normalizes invalid blacks to 0F and leaves valid codes alone", function()
     expect(PaletteEdit.normalizeInvalidBlack("0D")).toBe("0F")
     expect(PaletteEdit.normalizeInvalidBlack("0e")).toBe("0F")
@@ -14,36 +28,21 @@ describe("palette_edit_helpers.lua", function()
     expect(PaletteEdit.normalizeInvalidBlack("2A")).toBe("2A")
   end)
 
-  it("nibbleAdjust can leave 0F on every axis, including the wheel's brightness axis", function()
-    -- Hue left skips 0E/0D and lands on 0C. Hue right from 0C still reaches canonical black.
-    expect(PaletteEdit.nibbleAdjust("0F", -1, 0)).toBe("0C")
-    expect(PaletteEdit.nibbleAdjust("0C", 1, 0)).toBe("0F")
-    -- Brightness (mouse wheel) and the hue edge have no valid black neighbor, so leave to 0C.
-    expect(PaletteEdit.nibbleAdjust("0F", 0, 1)).toBe("0C")
-    expect(PaletteEdit.nibbleAdjust("0F", 0, -1)).toBe("0C")
-    expect(PaletteEdit.nibbleAdjust("0F", 1, 0)).toBe("0C")
-    -- The next brightness step after leaving black is a normal color.
-    expect(PaletteEdit.nibbleAdjust("0C", 0, 1)).toBe("1C")
-  end)
-
-  it("nibbleAdjust skips 0D/0E when stepping toward 0F from 0C", function()
-    expect(PaletteEdit.nibbleAdjust("0C", 1, 0)).toBe("0F")
-    expect(PaletteEdit.nibbleAdjust("0C", 0, 1)).toBe("1C")
-    expect(PaletteEdit.nibbleAdjust("1C", 0, -1)).toBe("0C")
-  end)
-
-  it("nibbleAdjust leaves black 1D and stops gray 2D/3D before the invalid column", function()
-    expect(PaletteEdit.nibbleAdjust("1D", 1, 0)).toBe("1C")
-    expect(PaletteEdit.nibbleAdjust("1D", 0, -1)).toBe("1C")
-    expect(PaletteEdit.nibbleAdjust("1D", 0, 1)).toBe("2D")
-    expect(PaletteEdit.nibbleAdjust("2D", 1, 0)).toBe("2D")
-    expect(PaletteEdit.nibbleAdjust("3D", 1, 0)).toBe("3D")
-  end)
-
-  it("nibbleAdjust can leave an invalid black toward a valid neighbor", function()
-    -- If a cell somehow still holds 0E, left skips 0D and lands on 0C.
-    expect(PaletteEdit.nibbleAdjust("0E", -1, 0)).toBe("0C")
+  it("steps one cell on the 16x4 grid and clamps on the outer edges", function()
+    expect(PaletteEdit.nibbleAdjust("0C", 1, 0)).toBe("0D")
+    expect(PaletteEdit.nibbleAdjust("0D", 1, 0)).toBe("0E")
     expect(PaletteEdit.nibbleAdjust("0E", 1, 0)).toBe("0F")
+    -- Past the last column stays there. This is the shift+wheel bounce.
+    expect(PaletteEdit.nibbleAdjust("0F", 1, 0)).toBe("0F")
+    expect(PaletteEdit.nibbleAdjust("0F", -1, 0)).toBe("0E")
+    expect(PaletteEdit.nibbleAdjust("00", -1, 0)).toBe("00")
+    expect(PaletteEdit.nibbleAdjust("00", 0, -1)).toBe("00")
+    expect(PaletteEdit.nibbleAdjust("0F", 0, 1)).toBe("1F")
+    expect(PaletteEdit.nibbleAdjust("10", 0, -1)).toBe("00")
+    expect(PaletteEdit.nibbleAdjust("3F", 0, 1)).toBe("3F")
+    expect(PaletteEdit.nibbleAdjust("30", 0, 1)).toBe("30")
+    expect(PaletteEdit.nibbleAdjust("2D", 1, 0)).toBe("2E")
+    expect(PaletteEdit.nibbleAdjust("3D", 1, 0)).toBe("3E")
     expect(PaletteEdit.nibbleAdjust("1F", 0, -1)).toBe("0F")
   end)
 end)

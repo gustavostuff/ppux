@@ -259,7 +259,9 @@ end
 -- Apply a NES code to every editable cell that shares romAddr (intra + inter window).
 -- Returns undo cell actions and the ordered list of touched palette windows.
 local function applyColorToSharedRomAddress(primaryWin, app, romAddr, newCode)
-  newCode = normalizeInvalidBlack(tostring(newCode or "0F"):upper())
+  -- Keep the 16×4 grid code in the window. ROM bytes and project overrides
+  -- still collapse non-$0F blacks inside writeColorToROM / saveUserDefinedCode.
+  newCode = type(newCode) == "string" and newCode:upper() or "0F"
   local cells = collectEditableCellsForRomAddress(primaryWin, app, romAddr)
   local undoActions = {}
   local paletteWinOrder = {}
@@ -673,7 +675,7 @@ function RomPaletteWindow:adjustSelectedByArrows(dx, dy)
   self:revealSelectionStrips()
   
   local old = self.codes2D[sr][sc]
-  local new = normalizeInvalidBlack(nibbleAdjust(old, dx, dy))
+  local new = nibbleAdjust(old, dx, dy)
   local undoActions = {}
 
   local gctx = rawget(_G, "ctx")

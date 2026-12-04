@@ -92,21 +92,26 @@ describe("palette_window.lua - compact mode", function()
     expect(win:get(2, 0)).toBe("30")
   end)
 
-  it("can leave 0F via nibble adjust (skips invalid blacks)", function()
+  it("walks the 16x4 grid one cell at a time and stays on the last column", function()
     local win = PaletteWindow.new(0, 0, 1, "smooth_fbx", 1, 4, {
-      title = "Leave 0F",
+      title = "Grid step",
       activePalette = false,
-      initCodes = { "0F", "30", "37", "2B" },
+      initCodes = { "0C", "30", "37", "2B" },
     })
     win:setSelected(0, 0)
-    win:adjustSelectedByArrows(-1, 0)
-    expect(win.codes2D[0][0]).toBe("0C")
-
+    win:adjustSelectedByArrows(1, 0)
+    expect(win.codes2D[0][0]).toBe("0D")
+    win:adjustSelectedByArrows(1, 0)
+    expect(win.codes2D[0][0]).toBe("0E")
     win:adjustSelectedByArrows(1, 0)
     expect(win.codes2D[0][0]).toBe("0F")
+    win:adjustSelectedByArrows(1, 0)
+    expect(win.codes2D[0][0]).toBe("0F")
+    win:adjustSelectedByArrows(-1, 0)
+    expect(win.codes2D[0][0]).toBe("0E")
   end)
 
-  it("leaves 0F with the mouse wheel and with shift+arrow keys", function()
+  it("scrolls the 16x4 grid with the wheel and shift+arrows without bouncing", function()
     local MouseWheelController = require("controllers.input.mouse_wheel_controller")
     local KeyboardNav = require("controllers.input.keyboard_navigation_controller")
     local ResolutionController = require("controllers.app.resolution_controller")
@@ -164,48 +169,125 @@ describe("palette_window.lua - compact mode", function()
 
     local downWin = fresh()
     expect(wheel(downWin, 0, -1, false)).toBe(true)
-    expect(downWin.codes2D[0][0]).toBe("0C")
+    expect(downWin.codes2D[0][0]).toBe("1F")
+    expect(wheel(downWin, 0, -1, false)).toBe(true)
+    expect(downWin.codes2D[0][0]).toBe("2F")
 
     local upWin = fresh()
     expect(wheel(upWin, 0, 1, false)).toBe(true)
-    expect(upWin.codes2D[0][0]).toBe("0C")
+    expect(upWin.codes2D[0][0]).toBe("0F")
 
     local shiftWheel = fresh()
+    shiftWheel.codes2D[0][0] = "0E"
+    shiftWheel:set(0, 0, "0E")
     expect(wheel(shiftWheel, 0, -1, true)).toBe(true)
-    expect(shiftWheel.codes2D[0][0]).toBe("0C")
+    expect(shiftWheel.codes2D[0][0]).toBe("0F")
+    expect(wheel(shiftWheel, 0, -1, true)).toBe(true)
+    expect(shiftWheel.codes2D[0][0]).toBe("0F")
+    expect(wheel(shiftWheel, 0, 1, true)).toBe(true)
+    expect(shiftWheel.codes2D[0][0]).toBe("0E")
 
     local keys = fresh()
     local shiftDown = function()
       return true
     end
     expect(KeyboardNav.handlePaletteKeys(nil, { shiftDown = shiftDown }, "down", keys)).toBe(true)
-    expect(keys.codes2D[0][0]).toBe("0C")
-    keys.codes2D[0][0] = "0F"
-    keys:set(0, 0, "0F")
+    expect(keys.codes2D[0][0]).toBe("1F")
+    keys.codes2D[0][0] = "00"
+    keys:set(0, 0, "00")
     expect(KeyboardNav.handlePaletteKeys(nil, { shiftDown = shiftDown }, "up", keys)).toBe(true)
-    expect(keys.codes2D[0][0]).toBe("0C")
-    keys.codes2D[0][0] = "0F"
-    keys:set(0, 0, "0F")
-    expect(KeyboardNav.handlePaletteKeys(nil, { shiftDown = shiftDown }, "right", keys)).toBe(true)
-    expect(keys.codes2D[0][0]).toBe("0C")
-    keys.codes2D[0][0] = "0F"
-    keys:set(0, 0, "0F")
+    expect(keys.codes2D[0][0]).toBe("00")
     expect(KeyboardNav.handlePaletteKeys(nil, { shiftDown = shiftDown }, "left", keys)).toBe(true)
-    expect(keys.codes2D[0][0]).toBe("0C")
+    expect(keys.codes2D[0][0]).toBe("00")
+    keys.codes2D[0][0] = "3F"
+    keys:set(0, 0, "3F")
+    expect(KeyboardNav.handlePaletteKeys(nil, { shiftDown = shiftDown }, "down", keys)).toBe(true)
+    expect(keys.codes2D[0][0]).toBe("3F")
+    expect(KeyboardNav.handlePaletteKeys(nil, { shiftDown = shiftDown }, "right", keys)).toBe(true)
+    expect(keys.codes2D[0][0]).toBe("3F")
 
     ResolutionController.getScaledMouse = previousMouse
   end)
 
-  it("stores 0F when nibble adjust would land on an invalid black", function()
+  it("focuses the palette and edits the hovered cell on the first wheel event", function()
+    local MouseWheelController = require("controllers.input.mouse_wheel_controller")
+    local ResolutionController = require("controllers.app.resolution_controller")
+    local previousMouse = ResolutionController.getScaledMouse
+    ResolutionController.getScaledMouse = function()
+      return { x = 30, y = 40 }
+    end
+
     local win = PaletteWindow.new(0, 0, 1, "smooth_fbx", 1, 4, {
-      title = "Normalize black",
+      title = "Hover wheel",
       activePalette = false,
-      initCodes = { "0C", "30", "37", "2B" },
+      initCodes = { "0F", "10", "37", "2B" },
     })
     win:setSelected(0, 0)
-    -- 0C +1 skips 0D/0E and lands on canonical 0F.
-    win:adjustSelectedByArrows(1, 0)
+    win.toGridCoords = function()
+      return true, 1, 0
+    end
+
+    local order = {}
+    local other = { title = "other" }
+    local focused = other
+    local wm = {
+      getFocus = function()
+        return focused
+      end,
+      windowAt = function()
+        return win
+      end,
+      setFocus = function(_, target)
+        order[#order + 1] = "focus"
+        focused = target
+      end,
+    }
+    local origSelect = win.setSelected
+    win.setSelected = function(self, col, row, ...)
+      order[#order + 1] = "select"
+      return origSelect(self, col, row, ...)
+    end
+    local origAdjust = win.adjustSelectedByArrows
+    win.adjustSelectedByArrows = function(self, dx, dy)
+      order[#order + 1] = "adjust"
+      return origAdjust(self, dx, dy)
+    end
+
+    local handled = MouseWheelController.handleWheel({
+      ctx = {
+        wm = function()
+          return wm
+        end,
+        getMode = function()
+          return "tile"
+        end,
+        app = {},
+      },
+      utils = {
+        ctrlDown = function()
+          return false
+        end,
+        altDown = function()
+          return false
+        end,
+        shiftDown = function()
+          return false
+        end,
+        pickByVisual = function()
+          return nil
+        end,
+      },
+    }, 0, -1)
+
+    expect(handled).toBe(true)
+    expect(order[1]).toBe("focus")
+    expect(order[2]).toBe("select")
+    expect(order[3]).toBe("adjust")
+    expect(focused).toBe(win)
+    expect(win.codes2D[0][1]).toBe("20")
     expect(win.codes2D[0][0]).toBe("0F")
+
+    ResolutionController.getScaledMouse = previousMouse
   end)
 
   it("bypasses the shared minimum window size constraint", function()

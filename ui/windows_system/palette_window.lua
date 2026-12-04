@@ -205,7 +205,7 @@ function PaletteWindow:adjustSelectedByArrows(dx,dy)
   if not sc or not sr then return end
   self:revealSelectionStrips()
   local old = self.codes2D[sr][sc]
-  local new = normalizeInvalidBlack(nibbleAdjust(old, dx, dy))
+  local new = nibbleAdjust(old, dx, dy)
   if new == old then return end
   self.codes2D[sr][sc] = new
   self:set(sc, sr, new)

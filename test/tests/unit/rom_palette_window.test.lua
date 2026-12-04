@@ -376,7 +376,7 @@ describe("rom_palette_window.lua - locked cells", function()
     expect(callbackRom).toBe(win.romRaw)
   end)
 
-  it("can leave 0F via nibble adjust without getting stuck on invalid blacks", function()
+  it("steps off 0F by one grid cell and keeps the ROM byte at 0F for other blacks", function()
     local previousCtx = rawget(_G, "ctx")
     local romRaw = string.char(0x0F) .. string.rep(string.char(0x07), 63)
     local win = RomPaletteWindow.new(0, 0, 1, "smooth_fbx", 4, 4, {
@@ -397,17 +397,21 @@ describe("rom_palette_window.lua - locked cells", function()
     expect(win.codes2D[0][0]).toBe("0F")
     win:setSelected(0, 0)
     win:adjustSelectedByArrows(-1, 0)
-    expect(win.codes2D[0][0]).toBe("0C")
-    expect(chr.readByteFromAddress(win.romRaw, 0)).toBe(0x0C)
+    expect(win.codes2D[0][0]).toBe("0E")
+    expect(chr.readByteFromAddress(win.romRaw, 0)).toBe(0x0F)
 
-    win.codes2D[0][0] = "0F"
+    win:adjustSelectedByArrows(1, 0)
+    expect(win.codes2D[0][0]).toBe("0F")
+    win:adjustSelectedByArrows(1, 0)
+    expect(win.codes2D[0][0]).toBe("0F")
+
     win:adjustSelectedByArrows(0, 1)
-    expect(win.codes2D[0][0]).toBe("0C")
-    expect(chr.readByteFromAddress(win.romRaw, 0)).toBe(0x0C)
+    expect(win.codes2D[0][0]).toBe("1F")
+    expect(chr.readByteFromAddress(win.romRaw, 0)).toBe(0x0F)
     _G.ctx = previousCtx
   end)
 
-  it("writes 0F when adjusting onto the black column from 0C", function()
+  it("keeps each grid step while the ROM byte for a non-0F black stays 0F", function()
     local previousCtx = rawget(_G, "ctx")
     local romRaw = string.char(0x0C) .. string.rep(string.char(0x07), 63)
     local win = RomPaletteWindow.new(0, 0, 1, "smooth_fbx", 4, 4, {
@@ -428,10 +432,12 @@ describe("rom_palette_window.lua - locked cells", function()
     expect(win.codes2D[0][0]).toBe("0C")
     win:setSelected(0, 0)
     win:adjustSelectedByArrows(1, 0)
-    _G.ctx = previousCtx
-
-    expect(win.codes2D[0][0]).toBe("0F")
+    expect(win.codes2D[0][0]).toBe("0D")
     expect(chr.readByteFromAddress(win.romRaw, 0)).toBe(0x0F)
+    win:adjustSelectedByArrows(1, 0)
+    expect(win.codes2D[0][0]).toBe("0E")
+    expect(chr.readByteFromAddress(win.romRaw, 0)).toBe(0x0F)
+    _G.ctx = previousCtx
   end)
 
   it("updates existing user-defined entries and keeps them sorted", function()

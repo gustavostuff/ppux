@@ -8,17 +8,39 @@ local function stepSign(v)
   if v > 0 then return 1 elseif v < 0 then return -1 else return 0 end
 end
 
-local function handlePaletteColorSelection(env, win, mouse, wm)
+-- Cell under the pointer, from the layout the user is looking at.
+local function hoveredPaletteCell(env, win, mouse)
+  if win.toGridCoords then
+    local ok, col, row = win:toGridCoords(mouse.x, mouse.y)
+    if ok and type(col) == "number" and type(row) == "number" then
+      return col, row
+    end
+  end
+  local utils = env.utils or {}
+  if utils.pickByVisual then
+    local hit, col, row, item = utils.pickByVisual(win, mouse.x, mouse.y)
+    if hit and item and type(col) == "number" and type(row) == "number" then
+      return col, row
+    end
+  end
+  return nil, nil
+end
+
+-- Focus the palette and select the hovered cell before the wheel delta is applied.
+local function preparePaletteForWheel(env, win, mouse, wm)
   if not WindowCaps.isAnyPaletteWindow(win) then return nil end
 
-  local utils = env.utils or {}
-  local hit, vcol, vrow, vitem = utils.pickByVisual(win, mouse.x, mouse.y)
-  if hit and vitem then
-    if WindowCaps.isRomPaletteWindow(win) and win.isCellEditable and not win:isCellEditable(vcol, vrow) then
-      return false
-    end
-    win:setSelected(vcol, vrow)
+  local col, row = hoveredPaletteCell(env, win, mouse)
+  if wm and wm.setFocus and (not wm.getFocus or wm:getFocus() ~= win) then
+    wm:setFocus(win)
   end
+  if col == nil or row == nil then
+    return true
+  end
+  if WindowCaps.isRomPaletteWindow(win) and win.isCellEditable and not win:isCellEditable(col, row) then
+    return false
+  end
+  win:setSelected(col, row)
   return true
 end
 
@@ -41,7 +63,12 @@ local function handleHorizontalScroll(env, win, dx, dy)
   if not (utils.shiftDown and utils.shiftDown()) then return false end
 
   if WindowCaps.isAnyPaletteWindow(win) then
-    win:adjustSelectedByArrows(-dy, 0)
+    local raw = (dy ~= 0) and dy or dx
+    local s = stepSign(raw)
+    if s ~= 0 then
+      -- One wheel event moves one hue column. Shift+wheel down walks toward column F.
+      win:adjustSelectedByArrows(-s, 0)
+    end
     return true
   end
 
@@ -63,7 +90,11 @@ local function handleVerticalScroll(env, win, dy)
   end
 
   if WindowCaps.isAnyPaletteWindow(win) then
-    win:adjustSelectedByArrows(0, -dy)
+    local s = stepSign(dy)
+    if s ~= 0 then
+      -- One wheel event moves one brightness row. Wheel down walks toward row 3.
+      win:adjustSelectedByArrows(0, -s)
+    end
     return true
   end
 
@@ -111,17 +142,14 @@ function M.handleWheel(env, dx, dy)
   local targetWin = winBelowMouse or focusedWindow
   if not targetWin then return false end
 
-  if winBelowMouse and focusedWindow ~= winBelowMouse then
-    wm:setFocus(winBelowMouse)
-    focusedWindow = winBelowMouse
-    targetWin = winBelowMouse
-  end
-
   if WindowCaps.isAnyPaletteWindow(targetWin) then
-    local paletteCellInteractive = handlePaletteColorSelection(env, targetWin, mouse, wm)
+    -- Remember the hovered cell, focus, select it, then let the scroll handlers edit it.
+    local paletteCellInteractive = preparePaletteForWheel(env, targetWin, mouse, wm)
     if paletteCellInteractive == false then
       return true
     end
+  elseif winBelowMouse and focusedWindow ~= winBelowMouse then
+    wm:setFocus(winBelowMouse)
   end
 
   if handleZoom(env, targetWin, mouse, wm, dy) then return true end

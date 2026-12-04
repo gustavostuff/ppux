@@ -41,64 +41,22 @@ local function getLabelTextColor(rgb)
   return { base[1], base[2], base[3], 0.5 }
 end
 
-local function isStuckBlack(code)
-  if type(code) ~= "string" then return false end
-  local upper = code:upper()
-  return upper == "0F" or INVALID_BLACK_CODES[upper] == true
-end
-
---- Nearest non-black on this brightness row, walking hue downward.
---- Column F/E (and $1D) are black, so a blocked step off black has to change hue.
-local function escapeStuckBlack(code)
-  local v = tonumber(code, 16) or 0
-  local hi = math.floor(v / 16)
-  local lo = v % 16
-  for step = 1, 15 do
-    local nlo = lo - step
-    if nlo < 0 then
-      break
-    end
-    local candidate = hex2(hi * 16 + nlo)
-    if not isInvalidBlack(candidate) and candidate ~= "0F" then
-      return candidate
-    end
-  end
-  return nil
-end
-
---- Step one nibble axis (dx/dy), skipping invalid blacks.
---- A blocked step that would stay on black moves to the nearest real color instead,
---- so wheel and Shift+arrows can leave $0F. Landing on $0F from a real color still works.
+--- One step on the 16×4 NES grid ($00–$3F). Hue is the low nibble, brightness the high.
+--- The edges clamp: extra steps stay on the first or last column/row.
 local function nibbleAdjust(code, dx, dy)
   dx = math.floor(tonumber(dx) or 0)
   dy = math.floor(tonumber(dy) or 0)
   local start = type(code) == "string" and code:upper() or "0F"
+  local v = tonumber(start, 16) or 0x0F
+  v = v % 64
   if dx == 0 and dy == 0 then
-    return start
+    return hex2(v)
   end
-
-  local v = tonumber(start, 16) or 0
   local hi = math.floor(v / 16)
   local lo = v % 16
-
-  while true do
-    local nhi = clamp(hi + dy, 0, 3)
-    local nlo = clamp(lo + dx, 0, 15)
-    if nhi == hi and nlo == lo then
-      if isStuckBlack(start) then
-        local escaped = escapeStuckBlack(start)
-        if escaped then
-          return escaped
-        end
-      end
-      return start
-    end
-    hi, lo = nhi, nlo
-    local candidate = hex2(hi * 16 + lo)
-    if not isInvalidBlack(candidate) then
-      return candidate
-    end
-  end
+  hi = clamp(hi + dy, 0, 3)
+  lo = clamp(lo + dx, 0, 15)
+  return hex2(hi * 16 + lo)
 end
 
 local function markPaletteUnsaved()
