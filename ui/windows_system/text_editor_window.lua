@@ -74,26 +74,48 @@ local function linesFromBytes(bytes)
   return lines
 end
 
---- Stamp the stream onto a 32x30 nametable. $FE moves to the next row. $FF stops.
---- Cells the stream does not cover stay $00, the blank pattern-table slot.
-local function buildGridBytes(bytes)
+local function clampTile(value, limit)
+  local n = math.floor(tonumber(value) or 0)
+  if n < 0 then
+    return 0
+  end
+  if n >= limit then
+    return limit - 1
+  end
+  return n
+end
+
+local function clampLineHeight(value)
+  local n = math.floor(tonumber(value) or 1)
+  if n < 1 then
+    return 1
+  end
+  return n
+end
+
+--- Stamp the stream onto a 32x30 nametable, starting at originX, originY.
+--- Each glyph steps one column right. $FE steps down lineHeight rows and back to originX.
+--- $FF stops. Cells the stream does not cover stay $00.
+local function buildGridBytes(bytes, originX, originY, lineHeight)
   local cols = TextEditorWindow.COLS
   local rows = TextEditorWindow.ROWS
+  local step = lineHeight or 1
   local grid = {}
   for i = 1, cols * rows do
     grid[i] = 0
   end
-  local col, row = 0, 0
+  local col = originX or 0
+  local row = originY or 0
   for i = 1, #bytes do
     local byte = bytes[i]
     if byte == KonamiText.TERMINATOR then
       break
     end
     if byte == KonamiText.NEWLINE then
-      row = row + 1
-      col = 0
+      row = row + step
+      col = originX or 0
     else
-      if col < cols and row < rows then
+      if col >= 0 and col < cols and row >= 0 and row < rows then
         grid[row * cols + col + 1] = byte
       end
       col = col + 1
@@ -126,8 +148,11 @@ function TextEditorWindow.new(x, y, zoom, data)
   if type(data.linkedPatternTableWindowId) == "string" and data.linkedPatternTableWindowId ~= "" then
     layer.linkedPatternTableWindowId = data.linkedPatternTableWindowId
   end
+  self.textX = clampTile(data.textX, cols)
+  self.textY = clampTile(data.textY, rows)
+  self.lineHeight = clampLineHeight(data.lineHeight)
   self._textLines = { {} }
-  self._gridBytes = buildGridBytes({})
+  self._gridBytes = buildGridBytes({}, self.textX, self.textY, self.lineHeight)
   self.textBytes = {}
   self:setTextBytes(data.textBytes)
 
@@ -137,7 +162,7 @@ end
 function TextEditorWindow:setTextBytes(bytes)
   self.textBytes = copyBytes(bytes)
   self._textLines = linesFromBytes(self.textBytes)
-  self._gridBytes = buildGridBytes(self.textBytes)
+  self._gridBytes = buildGridBytes(self.textBytes, self.textX, self.textY, self.lineHeight)
   self._patternTilesStamp = nil
 end
 

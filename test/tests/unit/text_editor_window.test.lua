@@ -24,6 +24,9 @@ describe("text_editor_window.lua", function()
     expect(win.cols).toBe(32)
     expect(win.rows).toBe(30)
     expect(win.layers[1].kind).toBe("tile")
+    expect(win.textX).toBe(0)
+    expect(win.textY).toBe(0)
+    expect(win.lineHeight).toBe(1)
     expect(win:byteAt(0, 0)).toBe(0x31)
     expect(win:byteAt(0, 29)).toBe(0)
     expect(win:charAt(0, 0)).toBe("2")
@@ -33,6 +36,35 @@ describe("text_editor_window.lua", function()
     expect(win:charAt(18, 2)).toBe("A")
     expect(Brush.paintPixel({ brushSize = 1 }, win, 0, 0, 0, 0, false)).toBe(false)
     expect(TaskbarHelpers.getTaskbarIconKeyForWindow(win)).toBe("text_editor")
+  end)
+
+  it("starts the block at textX, textY and returns there on a new line", function()
+    local win = Factory.createTextEditorWindow({
+      textX = 4,
+      textY = 6,
+      textBytes = { 0x12, 0x13, 0xFE, 0x14, 0xFF },
+    })
+    expect(win.textX).toBe(4)
+    expect(win.textY).toBe(6)
+    expect(win:byteAt(4, 6)).toBe(0x12)
+    expect(win:byteAt(5, 6)).toBe(0x13)
+    expect(win:byteAt(4, 7)).toBe(0x14)
+    expect(win:byteAt(0, 0)).toBe(0)
+    expect(win:byteAt(5, 7)).toBe(0)
+  end)
+
+  it("steps down lineHeight rows on a new line", function()
+    local win = Factory.createTextEditorWindow({
+      textX = 1,
+      textY = 2,
+      lineHeight = 2,
+      textBytes = { 0x12, 0xFE, 0x13, 0xFE, 0x14, 0xFF },
+    })
+    expect(win.lineHeight).toBe(2)
+    expect(win:byteAt(1, 2)).toBe(0x12)
+    expect(win:byteAt(1, 3)).toBe(0)
+    expect(win:byteAt(1, 4)).toBe(0x13)
+    expect(win:byteAt(1, 6)).toBe(0x14)
   end)
 
   it("keeps a blank cell for a byte this font does not define", function()
@@ -120,6 +152,9 @@ describe("text_editor_window.lua", function()
     expect(entry.cols).toBe(32)
     expect(entry.rows).toBe(30)
     expect(entry.linkedPatternTableWindowId).toBe("pattern_table_id_cards")
+    expect(entry.textX).toBe(0)
+    expect(entry.textY).toBe(0)
+    expect(entry.lineHeight).toBe(1)
     expect(entry.textBytes.kind).toBe("byte_blob")
     expect(entry.layers).toBe(nil)
 
@@ -134,6 +169,9 @@ describe("text_editor_window.lua", function()
     expect(restored.rows).toBe(30)
     expect(restored.cols).toBe(32)
     expect(restored.layers[1].linkedPatternTableWindowId).toBe("pattern_table_id_cards")
+    expect(restored.textX).toBe(0)
+    expect(restored.textY).toBe(0)
+    expect(restored.lineHeight).toBe(1)
     expect(restored:charAt(0, 0)).toBe("2")
     expect(restored:charAt(13, 2)).toBe("G")
     expect(restored:charAt(14, 2)).toBe("A")
