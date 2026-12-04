@@ -371,6 +371,8 @@ describe("rom_palette_window.lua - locked cells", function()
     local wrote = win:writeColorToROM(0, 1, "1E") -- invalid black -> normalized to 0F
     expect(wrote).toBe(true)
     expect(chr.readByteFromAddress(win.romRaw, 1)).toBe(0x0F)
+    expect(win:writeColorToROM(0, 2, "1D")).toBe(true)
+    expect(chr.readByteFromAddress(win.romRaw, 2)).toBe(0x0F)
     expect(callbackRom).toBe(win.romRaw)
   end)
 
@@ -395,10 +397,14 @@ describe("rom_palette_window.lua - locked cells", function()
     expect(win.codes2D[0][0]).toBe("0F")
     win:setSelected(0, 0)
     win:adjustSelectedByArrows(-1, 0)
-    _G.ctx = previousCtx
-
     expect(win.codes2D[0][0]).toBe("0C")
     expect(chr.readByteFromAddress(win.romRaw, 0)).toBe(0x0C)
+
+    win.codes2D[0][0] = "0F"
+    win:adjustSelectedByArrows(0, 1)
+    expect(win.codes2D[0][0]).toBe("0C")
+    expect(chr.readByteFromAddress(win.romRaw, 0)).toBe(0x0C)
+    _G.ctx = previousCtx
   end)
 
   it("writes 0F when adjusting onto the black column from 0C", function()

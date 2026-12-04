@@ -392,6 +392,43 @@ describe("save_controller.lua", function()
     expect(state.romRaw).toBe(baseRom .. string.char(0x0F) .. string.char(0x30))
   end)
 
+  it("writes every black palette code to the edited ROM as 0F", function()
+    local state = makeChrRomState()
+    local writes = {}
+
+    NametableTilesController.writeBackToROM = function(_, _, rom)
+      return rom, nil
+    end
+    SpriteController.applyDisplacementsToROMForWindows = function(_, rom)
+      return rom, nil
+    end
+    chr.writeByteToAddress = function(rom, addr, value)
+      writes[#writes + 1] = { addr = addr, value = value }
+      return rom
+    end
+    RomSave.saveEditedROM = function()
+      return true, "/tmp/out.nes"
+    end
+
+    local app = makeApp(state, {
+      romPalettes = {
+        makeRomPaletteWindow("Black 1D", 0x20, "1D"),
+        makeRomPaletteWindow("Black 0D", 0x21, "0D", 0, 1),
+        makeRomPaletteWindow("Black 3F", 0x22, "3F", 0, 2),
+        makeRomPaletteWindow("Real color", 0x23, "30", 0, 3),
+      },
+    })
+    local ok = SaveController.saveEdited(app)
+
+    expect(ok).toBeTruthy()
+    expect(writes).toEqual({
+      { addr = 0x20, value = 0x0F },
+      { addr = 0x21, value = 0x0F },
+      { addr = 0x22, value = 0x0F },
+      { addr = 0x23, value = 0x30 },
+    })
+  end)
+
   it("writes a shared palette ROM address only once when windows agree", function()
     local state = makeChrRomState()
     local writes = {}

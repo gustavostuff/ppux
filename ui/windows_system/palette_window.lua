@@ -114,7 +114,7 @@ function PaletteWindow.new(x, y, zoom, paletteName, rows, cols, data)
   for r=0, rows-1 do
     self.codes2D[r] = {}
     for c=0, cols-1 do
-      local code = flat[i] or "03"
+      local code = normalizeInvalidBlack(tostring(flat[i] or "03"):upper())
       self.codes2D[r][c] = code
       self:set(c, r, code)
       i = i + 1

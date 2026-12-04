@@ -80,6 +80,18 @@ describe("palette_window.lua - compact mode", function()
     expect(after[4]).toBe(before[4])
   end)
 
+  it("stores loaded black codes as 0F", function()
+    local win = PaletteWindow.new(0, 0, 1, "smooth_fbx", 1, 4, {
+      title = "Loaded blacks",
+      activePalette = false,
+      initCodes = { "1D", "0E", "30", "16" },
+    })
+    expect(win.codes2D[0][0]).toBe("0F")
+    expect(win.codes2D[0][1]).toBe("0F")
+    expect(win:get(0, 0)).toBe("0F")
+    expect(win:get(2, 0)).toBe("30")
+  end)
+
   it("can leave 0F via nibble adjust (skips invalid blacks)", function()
     local win = PaletteWindow.new(0, 0, 1, "smooth_fbx", 1, 4, {
       title = "Leave 0F",
@@ -92,6 +104,96 @@ describe("palette_window.lua - compact mode", function()
 
     win:adjustSelectedByArrows(1, 0)
     expect(win.codes2D[0][0]).toBe("0F")
+  end)
+
+  it("leaves 0F with the mouse wheel and with shift+arrow keys", function()
+    local MouseWheelController = require("controllers.input.mouse_wheel_controller")
+    local KeyboardNav = require("controllers.input.keyboard_navigation_controller")
+    local ResolutionController = require("controllers.app.resolution_controller")
+    local previousMouse = ResolutionController.getScaledMouse
+    ResolutionController.getScaledMouse = function()
+      return { x = 30, y = 40 }
+    end
+
+    local function fresh()
+      local win = PaletteWindow.new(0, 0, 1, "smooth_fbx", 1, 4, {
+        title = "Leave 0F input",
+        activePalette = false,
+        initCodes = { "0F", "30", "37", "2B" },
+      })
+      win:setSelected(0, 0)
+      return win
+    end
+
+    local function wheel(win, dx, dy, shift)
+      local wm = {
+        getFocus = function()
+          return win
+        end,
+        windowAt = function()
+          return win
+        end,
+        setFocus = function() end,
+      }
+      return MouseWheelController.handleWheel({
+        ctx = {
+          wm = function()
+            return wm
+          end,
+          getMode = function()
+            return "tile"
+          end,
+          app = {},
+        },
+        utils = {
+          ctrlDown = function()
+            return false
+          end,
+          altDown = function()
+            return false
+          end,
+          shiftDown = function()
+            return shift == true
+          end,
+          pickByVisual = function()
+            return nil
+          end,
+        },
+      }, dx, dy)
+    end
+
+    local downWin = fresh()
+    expect(wheel(downWin, 0, -1, false)).toBe(true)
+    expect(downWin.codes2D[0][0]).toBe("0C")
+
+    local upWin = fresh()
+    expect(wheel(upWin, 0, 1, false)).toBe(true)
+    expect(upWin.codes2D[0][0]).toBe("0C")
+
+    local shiftWheel = fresh()
+    expect(wheel(shiftWheel, 0, -1, true)).toBe(true)
+    expect(shiftWheel.codes2D[0][0]).toBe("0C")
+
+    local keys = fresh()
+    local shiftDown = function()
+      return true
+    end
+    expect(KeyboardNav.handlePaletteKeys(nil, { shiftDown = shiftDown }, "down", keys)).toBe(true)
+    expect(keys.codes2D[0][0]).toBe("0C")
+    keys.codes2D[0][0] = "0F"
+    keys:set(0, 0, "0F")
+    expect(KeyboardNav.handlePaletteKeys(nil, { shiftDown = shiftDown }, "up", keys)).toBe(true)
+    expect(keys.codes2D[0][0]).toBe("0C")
+    keys.codes2D[0][0] = "0F"
+    keys:set(0, 0, "0F")
+    expect(KeyboardNav.handlePaletteKeys(nil, { shiftDown = shiftDown }, "right", keys)).toBe(true)
+    expect(keys.codes2D[0][0]).toBe("0C")
+    keys.codes2D[0][0] = "0F"
+    keys:set(0, 0, "0F")
+    expect(KeyboardNav.handlePaletteKeys(nil, { shiftDown = shiftDown }, "left", keys)).toBe(true)
+    expect(keys.codes2D[0][0]).toBe("0C")
+
+    ResolutionController.getScaledMouse = previousMouse
   end)
 
   it("stores 0F when nibble adjust would land on an invalid black", function()

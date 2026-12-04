@@ -335,7 +335,7 @@ end
 -- -------------------------------------------------------------------
 -- Normalize invalid black entries before saving
 -- Known-problematic blacks when written to ROM / project:
---   0D, 0E, 1E, 2E, 3E, 1F, 2F, 3F  -> force to 0F
+--   0D, 0E, 1D, 1E, 2E, 3E, 1F, 2F, 3F  -> force to 0F
 -- -------------------------------------------------------------------
 local normalizeInvalidBlack = PaletteEdit.normalizeInvalidBlack
 

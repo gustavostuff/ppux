@@ -6,6 +6,7 @@ local SpriteController         = require("controllers.sprite.sprite_controller")
 local ChrBackingController     = require("controllers.rom.chr_backing_controller")
 local RomSave               = require("romsave")
 local DebugController          = require("controllers.dev.debug_controller")
+local PaletteEdit              = require("utils.palette_edit_helpers")
 
 local M = {}
 
@@ -95,7 +96,8 @@ local function applyPaletteEditsToROM(app, romAfterSpr)
             local romAddr = romColors[rowIndex][colIndex]
             local hexCode = codes2D[row][col]
             if type(romAddr) == "number" and type(hexCode) == "string" then
-              local byteValue = tonumber(hexCode, 16) or 0
+              hexCode = PaletteEdit.normalizeInvalidBlack(hexCode)
+              local byteValue = tonumber(hexCode, 16) or 0x0F
               if written[romAddr] ~= nil then
                 if written[romAddr] ~= byteValue then
                   DebugController.log(

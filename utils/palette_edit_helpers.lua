@@ -1,9 +1,11 @@
 -- Shared helpers for palette_window and rom_palette_window.
 local colors = require("app_colors")
 
--- Known-problematic blacks when written to ROM / project → force to 0F.
+-- Every NES code this palette draws as black, except the one valid black $0F.
+-- Written to projects and edited ROMs as $0F.
 local INVALID_BLACK_CODES = {
   ["0D"] = true, ["0E"] = true,
+  ["1D"] = true,
   ["1E"] = true, ["2E"] = true, ["3E"] = true,
   ["1F"] = true, ["2F"] = true, ["3F"] = true,
 }
@@ -39,8 +41,34 @@ local function getLabelTextColor(rgb)
   return { base[1], base[2], base[3], 0.5 }
 end
 
---- Step one nibble axis (dx/dy), skipping invalid blacks so navigation can leave $0F.
---- Selecting an invalid black elsewhere still normalizes to $0F on write/save.
+local function isStuckBlack(code)
+  if type(code) ~= "string" then return false end
+  local upper = code:upper()
+  return upper == "0F" or INVALID_BLACK_CODES[upper] == true
+end
+
+--- Nearest non-black on this brightness row, walking hue downward.
+--- Column F/E (and $1D) are black, so a blocked step off black has to change hue.
+local function escapeStuckBlack(code)
+  local v = tonumber(code, 16) or 0
+  local hi = math.floor(v / 16)
+  local lo = v % 16
+  for step = 1, 15 do
+    local nlo = lo - step
+    if nlo < 0 then
+      break
+    end
+    local candidate = hex2(hi * 16 + nlo)
+    if not isInvalidBlack(candidate) and candidate ~= "0F" then
+      return candidate
+    end
+  end
+  return nil
+end
+
+--- Step one nibble axis (dx/dy), skipping invalid blacks.
+--- A blocked step that would stay on black moves to the nearest real color instead,
+--- so wheel and Shift+arrows can leave $0F. Landing on $0F from a real color still works.
 local function nibbleAdjust(code, dx, dy)
   dx = math.floor(tonumber(dx) or 0)
   dy = math.floor(tonumber(dy) or 0)
@@ -57,7 +85,12 @@ local function nibbleAdjust(code, dx, dy)
     local nhi = clamp(hi + dy, 0, 3)
     local nlo = clamp(lo + dx, 0, 15)
     if nhi == hi and nlo == lo then
-      -- Hit the edge without a valid landing code — stay put.
+      if isStuckBlack(start) then
+        local escaped = escapeStuckBlack(start)
+        if escaped then
+          return escaped
+        end
+      end
       return start
     end
     hi, lo = nhi, nlo
