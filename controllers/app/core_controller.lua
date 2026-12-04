@@ -223,7 +223,7 @@ function AppCoreController.new()
   }
 
   -- undo/redo
-  self.undoRedo = UndoRedoController.new(50)
+  self.undoRedo = UndoRedoController.new(100)
   self.undoRedo:setUnsavedTracker(function(eventType)
     self:markUnsaved(eventType)
   end)
