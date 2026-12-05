@@ -2,6 +2,22 @@ local Shared = require("controllers.app.core_controller_shared")
 
 return function(AppCoreController)
 
+function AppCoreController:showTextEditorLinesModal(win)
+  if not (self.textEditorLinesModal and win and type(win) == "table") then
+    return false
+  end
+  self.textEditorLinesModal:show({
+    window = win,
+    title = win.title or "Text lines",
+    onStatus = function(message)
+      if self.setStatus then
+        self:setStatus(message or "")
+      end
+    end,
+  })
+  return true
+end
+
 function AppCoreController:showRenameWindowModal(win)
   if not (self.renameWindowModal and win and type(win) == "table") then
     return false

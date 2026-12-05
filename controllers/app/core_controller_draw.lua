@@ -612,6 +612,9 @@ local function drawOverlays(app)
   if app.textFieldDemoModal then
     app.textFieldDemoModal:draw(app.canvas)
   end
+  if app.textEditorLinesModal then
+    app.textEditorLinesModal:draw(app.canvas)
+  end
   if app.relocationPointerCalculatorModal then
     app.relocationPointerCalculatorModal:draw(app.canvas)
   end

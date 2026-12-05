@@ -1,7 +1,8 @@
 -- text_editor_toolbar.lua
--- Scaffold for the text editor. With no buttons the strip is not drawn.
+-- One button: edit the text lines. The fields update the window preview only.
 
 local ToolbarBase = require("ui.toolbars.toolbar_base")
+local images = require("images")
 
 local TextEditorToolbar = setmetatable({}, { __index = ToolbarBase })
 TextEditorToolbar.__index = TextEditorToolbar
@@ -22,6 +23,12 @@ function TextEditorToolbar.new(window, ctx, windowController)
   self.windowController = windowController
   local _, _, _, hh = window:getHeaderRect()
   self.h = hh
+  self.editButton = self:addButton(images.icons.actions.icon_ui_pencil, function()
+    local app = self.ctx and self.ctx.app
+    if app and app.showTextEditorLinesModal then
+      app:showTextEditorLinesModal(self.window)
+    end
+  end, "Edit text lines")
   self:updatePosition()
   return self
 end

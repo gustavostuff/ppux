@@ -167,6 +167,43 @@ function TextEditorWindow:setTextBytes(bytes)
   self._patternTilesStamp = nil
 end
 
+--- One string per text line. A stream that cannot be read yields a single empty line.
+function TextEditorWindow:getTextLines()
+  local text = KonamiText.decode(self.textBytes or {})
+  if type(text) ~= "string" then
+    return { "" }
+  end
+  local lines = {}
+  local startAt = 1
+  while true do
+    local newlineAt = text:find("\n", startAt, true)
+    if not newlineAt then
+      lines[#lines + 1] = text:sub(startAt)
+      break
+    end
+    lines[#lines + 1] = text:sub(startAt, newlineAt - 1)
+    startAt = newlineAt + 1
+  end
+  if #lines == 0 then
+    lines[1] = ""
+  end
+  return lines
+end
+
+--- Rebuild the preview from editor lines. Does not write the ROM.
+--- Returns false and an error when a character has no tile.
+function TextEditorWindow:setTextLines(lines)
+  if type(lines) ~= "table" then
+    return false, "text lines are missing"
+  end
+  local bytes, err = KonamiText.encode(table.concat(lines, "\n"))
+  if not bytes then
+    return false, err
+  end
+  self:setTextBytes(bytes)
+  return true
+end
+
 --- Pattern-table slot for a 0-based nametable cell. Outside the grid returns nil.
 function TextEditorWindow:byteAt(col, row)
   col = math.floor(tonumber(col) or -1)

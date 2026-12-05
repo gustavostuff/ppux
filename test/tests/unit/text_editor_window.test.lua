@@ -213,10 +213,64 @@ describe("text_editor_window.lua", function()
     expect(restored:charAt(18, 2)).toBe("A")
   end)
 
-  it("builds a toolbar with no buttons and no strip height", function()
+  it("builds a one-button toolbar that opens the line editor", function()
     local win = Factory.createTextEditorWindow({ textBytes = { 0xFF } })
-    local toolbar = TextEditorToolbar.new(win, {}, {})
-    expect(#toolbar.buttons).toBe(0)
-    expect(toolbar:_getToolbarHeight(15)).toBe(0)
+    local opened
+    local toolbar = TextEditorToolbar.new(win, {
+      app = {
+        showTextEditorLinesModal = function(_, target)
+          opened = target
+        end,
+      },
+    }, {})
+    expect(#toolbar.buttons).toBe(1)
+    expect(toolbar.editButton).toBe(toolbar.buttons[1])
+    expect(toolbar:_getToolbarHeight(15) > 0).toBe(true)
+    toolbar.buttons[1].action()
+    expect(opened).toBe(win)
+  end)
+
+  it("updates the tile preview from the line fields", function()
+    local Modal = require("ui.modals.text_editor_lines_modal")
+    local win = Factory.createTextEditorWindow({
+      textX = 0,
+      textY = 0,
+      lineHeight = 2,
+      textBytes = { 0x01, 0xFE, 0x13, 0xFF },
+    })
+    local modal = Modal.new()
+    local status
+    modal:show({
+      window = win,
+      onStatus = function(message)
+        status = message
+      end,
+    })
+    expect(#modal.fields).toBe(2)
+    expect(modal.fields[1]:getText()).toBe("A")
+    expect(modal.fields[2]:getText()).toBe("B")
+    modal:applyPreview()
+    expect(win.textBytes[1]).toBe(0x01)
+
+    modal.fields[1]:setText("AB")
+    expect(modal:applyPreview()).toBe(true)
+    expect(win:byteAt(0, 0)).toBe(0x12)
+    expect(win:byteAt(1, 0)).toBe(0x13)
+    expect(win:byteAt(0, 1)).toBe(0)
+    expect(win:byteAt(0, 2)).toBe(0x13)
+
+    modal.fields[2]:setText("4")
+    expect(modal:applyPreview()).toBe(false)
+    expect(win:byteAt(0, 2)).toBe(0x13)
+    expect(status).toBe('no tile for character "4"')
+
+    modal.fields[2]:setText("B")
+    expect(modal:insertLineAfter(1)).toBe(true)
+    expect(#modal.fields).toBe(3)
+    modal.fields[2]:setText("C")
+    expect(modal:applyPreview()).toBe(true)
+    expect(win:byteAt(0, 2)).toBe(0x14)
+    expect(win:byteAt(0, 3)).toBe(0)
+    expect(win:byteAt(0, 4)).toBe(0x13)
   end)
 end)

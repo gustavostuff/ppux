@@ -94,6 +94,7 @@ M.APP_MODAL_KEYS_IN_ORDER = {
   "ppuFrameRangeModal",
   "ppuFramePatternRangeModal",
   "textFieldDemoModal",
+  "textEditorLinesModal",
   "romPaletteRoleModal",
   "galleryRomResultModal",
   "optimizeTileUsageModal",
@@ -141,6 +142,7 @@ M.APP_MODAL_TEXTINPUT_ROUTES = {
   { key = "ppuFrameRangeModal", method = "textinput" },
   { key = "ppuFramePatternRangeModal", method = "textinput" },
   { key = "textFieldDemoModal", method = "textinput" },
+  { key = "textEditorLinesModal", method = "textinput" },
   { key = "relocationPointerCalculatorModal", method = "textinput" },
   { key = "nametableBreakpointCalculatorModal", method = "textinput" },
 }
