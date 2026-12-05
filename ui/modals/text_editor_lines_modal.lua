@@ -1,4 +1,5 @@
 -- One text field per line. Typing updates the text window preview and does not write the ROM.
+-- The number of lines stays as loaded. A stream longer than the window's byte cap is refused.
 
 local Button = require("ui.button")
 local Panel = require("ui.panel")
@@ -195,33 +196,6 @@ function Dialog:applyPreview()
   return false
 end
 
-function Dialog:insertLineAfter(index)
-  local lines = self:_linesFromFields()
-  if #lines >= MAX_LINES then
-    return false
-  end
-  index = math.max(1, math.min(#lines, math.floor(tonumber(index) or #lines)))
-  table.insert(lines, index + 1, "")
-  self:_setLines(lines, index + 1)
-  self:applyPreview()
-  return true
-end
-
-function Dialog:removeLine(index)
-  local lines = self:_linesFromFields()
-  if #lines <= 1 then
-    return false
-  end
-  index = math.floor(tonumber(index) or 0)
-  if index < 1 or index > #lines then
-    return false
-  end
-  table.remove(lines, index)
-  self:_setLines(lines, math.min(index, #lines))
-  self:applyPreview()
-  return true
-end
-
 function Dialog:_cycleFocus(backwards)
   local count = #(self.fields or {})
   if count == 0 or not self.panel then
@@ -263,17 +237,7 @@ function Dialog:handleKey(key)
     return self:_cycleFocus(false)
   end
   if key == "return" or key == "kpenter" then
-    self:insertLineAfter(self:_focusedIndex())
     return true
-  end
-  if key == "backspace" then
-    local index = self:_focusedIndex()
-    local field = self.fields[index]
-    if field and fieldText(field) == "" and (field.cursorPos or 1) <= 1 and not field.selectionStart then
-      if self:removeLine(index) then
-        return true
-      end
-    end
   end
   local handled = self.panel and self.panel:handleKey(key) == true
   if handled then

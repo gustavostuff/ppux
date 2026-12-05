@@ -27,6 +27,7 @@ describe("save_controller.lua", function()
     opts = opts or {}
     local ppuFrames = opts.ppuFrames or {}
     local romPalettes = opts.romPalettes or {}
+    local textEditors = opts.textEditors or {}
     local allWindows = opts.allWindows or ppuFrames
 
     return {
@@ -38,6 +39,9 @@ describe("save_controller.lua", function()
           end
           if kind == "rom_palette" then
             return romPalettes
+          end
+          if kind == "text_editor" then
+            return textEditors
           end
           return {}
         end,
@@ -520,6 +524,113 @@ describe("save_controller.lua", function()
     expect(calls.edited).toBe(0)
     expect(string.byte(state.romRaw, 17)).toBe(0x44)
     expect(app.statusText).toBe("Saved ROM & edits: /tmp/raw_saved.nes")
+  end)
+
+  it("writes a text stream at its file offset and leaves the following bytes", function()
+    local state = makeChrRomState(string.rep("\0", 64))
+    local rom = state.romRaw
+    rom = rom:sub(1, 20) .. string.rep(string.char(0xAA), 8) .. rom:sub(29)
+    state.romRaw = rom
+
+    NametableTilesController.writeBackToROM = function(_, _, current)
+      return current, nil
+    end
+    SpriteController.applyDisplacementsToROMForWindows = function(_, current)
+      return current, nil
+    end
+
+    local saved
+    RomSave.saveEditedROM = function(_, romBytes)
+      saved = romBytes
+      return true, "/tmp/saved.nes"
+    end
+
+    local app = makeApp(state, {
+      textEditors = {
+        {
+          kind = "text_editor",
+          title = "Text: Meteorite",
+          textRomAddress = 20,
+          textMaxBytes = 8,
+          textBytes = { 0x12, 0x13, 0xFF },
+        },
+      },
+    })
+    local ok = SaveController.saveEdited(app)
+
+    expect(ok).toBeTruthy()
+    expect(string.byte(saved, 21)).toBe(0x12)
+    expect(string.byte(saved, 22)).toBe(0x13)
+    expect(string.byte(saved, 23)).toBe(0xFF)
+    expect(string.byte(saved, 24)).toBe(0xAA)
+  end)
+
+  it("refuses to save a text stream longer than its byte cap", function()
+    local state = makeChrRomState(string.rep("\0", 64))
+    local wrote = false
+    RomSave.saveEditedROM = function()
+      wrote = true
+      return true, "/tmp/saved.nes"
+    end
+    NametableTilesController.writeBackToROM = function(_, _, current)
+      return current, nil
+    end
+    SpriteController.applyDisplacementsToROMForWindows = function(_, current)
+      return current, nil
+    end
+
+    local app = makeApp(state, {
+      textEditors = {
+        {
+          title = "Text: Meteorite",
+          textRomAddress = 20,
+          textMaxBytes = 3,
+          textBytes = { 0x12, 0x13, 0x14, 0xFF },
+        },
+      },
+    })
+    local ok = SaveController.saveEdited(app)
+
+    expect(ok).toBeFalsy()
+    expect(wrote).toBe(false)
+    expect(app.statusText).toBe("Text save error (Text: Meteorite): 4 bytes exceeds the 3 byte limit")
+  end)
+
+  it("refuses text windows whose reserved ranges overlap", function()
+    local state = makeChrRomState(string.rep("\0", 64))
+    local wrote = false
+    RomSave.saveEditedROM = function()
+      wrote = true
+      return true, "/tmp/saved.nes"
+    end
+    NametableTilesController.writeBackToROM = function(_, _, current)
+      return current, nil
+    end
+    SpriteController.applyDisplacementsToROMForWindows = function(_, current)
+      return current, nil
+    end
+
+    local app = makeApp(state, {
+      textEditors = {
+        {
+          title = "Text: Meteorite",
+          textRomAddress = 20,
+          textMaxBytes = 10,
+          textBytes = { 0x12, 0xFF },
+        },
+        {
+          title = "Text: Red Falcon",
+          textRomAddress = 28,
+          textMaxBytes = 4,
+          textBytes = { 0x13, 0xFF },
+        },
+      },
+    })
+    local ok = SaveController.saveEdited(app)
+
+    expect(ok).toBeFalsy()
+    expect(wrote).toBe(false)
+    expect(app.statusText).toBe("Text save error (Text: Red Falcon): reserved bytes overlap Text: Meteorite")
   end)
 
   it("returns false and preserves romRaw when final ROM write fails", function()

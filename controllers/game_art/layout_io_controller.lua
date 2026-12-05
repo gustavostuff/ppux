@@ -859,6 +859,14 @@ function M.snapshotLayout(wm, bankWindow, currentBank, appOpt, opts)
       entry.textX = math.floor(tonumber(w.textX) or 0)
       entry.textY = math.floor(tonumber(w.textY) or 0)
       entry.lineHeight = math.max(1, math.floor(tonumber(w.lineHeight) or 1))
+      local textMaxBytes = math.floor(tonumber(w.textMaxBytes) or 0)
+      if textMaxBytes > 0 then
+        entry.textMaxBytes = textMaxBytes
+      end
+      local textRomAddress = math.floor(tonumber(w.textRomAddress) or -1)
+      if textRomAddress >= 0 then
+        entry.textRomAddress = textRomAddress
+      end
       if type(w.textBytes) == "table" and #w.textBytes > 0 then
         local blob, blobErr = M.encodeByteBlob(w.textBytes, #w.textBytes)
         if blob then

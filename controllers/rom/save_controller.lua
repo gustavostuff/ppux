@@ -1,5 +1,5 @@
 -- managers/save_controller.lua
--- Saving ROM: nametables, sprites, CHR banks.
+-- Saving ROM: nametables, sprites, palettes, Konami text streams, CHR banks.
 
 local NametableTilesController = require("controllers.ppu.nametable_tiles_controller")
 local SpriteController         = require("controllers.sprite.sprite_controller")
@@ -151,6 +151,94 @@ local function applyPaletteEditsToROM(app, romAfterSpr)
   return romWithPalettes
 end
 
+local function textSpanFinish(startAddr, byteCount, maxBytes)
+  local reserved = byteCount
+  if type(maxBytes) == "number" and maxBytes > reserved then
+    reserved = maxBytes
+  end
+  return startAddr + reserved
+end
+
+local function rangesOverlap(startA, finishA, startB, finishB)
+  return startA < finishB and startB < finishA
+end
+
+--- Write each text editor's stream at its file offset. Bytes after the $FF stay as they are.
+--- A stream longer than its cap, or two reserved ranges that overlap, aborts the save.
+local function applyTextEditsToROM(app, romAfterPal)
+  local windows = app.wm:getWindowsOfKind("text_editor") or {}
+  if #windows == 0 then
+    return romAfterPal, nil
+  end
+
+  local chr = require("chr")
+  local rom = romAfterPal
+  local spans = {}
+  local writeCount = 0
+
+  for _, win in ipairs(windows) do
+    if win and win._closed ~= true and type(win.textRomAddress) == "number" then
+      local title = tostring(win.title or win._id or "text")
+      local bytes = win.textBytes
+      if type(bytes) ~= "table" or #bytes == 0 then
+        local msg = string.format("Text save error (%s): text stream is empty", title)
+        app:setStatus(msg)
+        return nil, msg
+      end
+      local maxBytes = win.textMaxBytes
+      if type(maxBytes) == "number" and #bytes > maxBytes then
+        local msg = string.format(
+          "Text save error (%s): %d bytes exceeds the %d byte limit",
+          title,
+          #bytes,
+          maxBytes
+        )
+        app:setStatus(msg)
+        return nil, msg
+      end
+      if bytes[#bytes] ~= 0xFF then
+        local msg = string.format("Text save error (%s): text stream is missing the $FF terminator", title)
+        app:setStatus(msg)
+        return nil, msg
+      end
+
+      local startAddr = math.floor(win.textRomAddress)
+      local finish = textSpanFinish(startAddr, #bytes, maxBytes)
+      if startAddr < 0 or finish > #rom then
+        local msg = string.format("Text save error (%s): text address is outside the ROM", title)
+        app:setStatus(msg)
+        return nil, msg
+      end
+      for _, span in ipairs(spans) do
+        if rangesOverlap(startAddr, finish, span.startAddr, span.finish) then
+          local msg = string.format(
+            "Text save error (%s): reserved bytes overlap %s",
+            title,
+            span.title
+          )
+          app:setStatus(msg)
+          return nil, msg
+        end
+      end
+      spans[#spans + 1] = { startAddr = startAddr, finish = finish, title = title }
+
+      local updated, err = chr.writeBytesStartingAt(rom, startAddr, bytes)
+      if not updated then
+        local msg = string.format("Text save error (%s): %s", title, tostring(err))
+        app:setStatus(msg)
+        return nil, msg
+      end
+      rom = updated
+      writeCount = writeCount + 1
+    end
+  end
+
+  if writeCount > 0 then
+    DebugController.log("info", "ROM_SAVE", "Applied %d text stream(s) to ROM", writeCount)
+  end
+  return rom, nil
+end
+
 local function writeFinalROM(app, romWithSprites)
   local state = app.appEditState
   local okRom, pathOrErr = pcall(function()
@@ -207,7 +295,12 @@ function M.saveEdited(app)
   end
   local romAfterSpr = applySpriteEditsToROM(app, romAfterNT)
   local romAfterPal = applyPaletteEditsToROM(app, romAfterSpr)
-  return writeFinalROM(app, romAfterPal)
+  local romAfterText, textErr = applyTextEditsToROM(app, romAfterPal)
+  if not romAfterText then
+    DebugController.log("warning", "ROM_SAVE", "Aborting save due to text error: %s", tostring(textErr))
+    return false
+  end
+  return writeFinalROM(app, romAfterText)
 end
 
 return M

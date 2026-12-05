@@ -94,6 +94,32 @@ local function clampLineHeight(value)
   return n
 end
 
+--- Reserved stream size, including the $FF terminator. Nil means no cap.
+local function clampMaxBytes(value)
+  local n = tonumber(value)
+  if not n then
+    return nil
+  end
+  n = math.floor(n)
+  if n < 1 then
+    return nil
+  end
+  return n
+end
+
+--- 0-based file offset where this stream is written on ROM save. Nil skips the write.
+local function clampRomAddress(value)
+  local n = tonumber(value)
+  if not n then
+    return nil
+  end
+  n = math.floor(n)
+  if n < 0 then
+    return nil
+  end
+  return n
+end
+
 --- Stamp the stream onto a 32x30 nametable, starting at originX, originY.
 --- Each glyph steps one column right. $FE steps down lineHeight rows and back to originX.
 --- $FF stops. Cells the stream does not cover stay $00.
@@ -152,6 +178,8 @@ function TextEditorWindow.new(x, y, zoom, data)
   self.textX = clampTile(data.textX, cols)
   self.textY = clampTile(data.textY, rows)
   self.lineHeight = clampLineHeight(data.lineHeight)
+  self.textMaxBytes = clampMaxBytes(data.textMaxBytes)
+  self.textRomAddress = clampRomAddress(data.textRomAddress)
   self._textLines = { {} }
   self._gridBytes = buildGridBytes({}, self.textX, self.textY, self.lineHeight)
   self.textBytes = {}
@@ -191,7 +219,8 @@ function TextEditorWindow:getTextLines()
 end
 
 --- Rebuild the preview from editor lines. Does not write the ROM.
---- Returns false and an error when a character has no tile.
+--- Returns false when a character has no tile, or the encoded stream
+--- (including the $FF terminator) is longer than textMaxBytes.
 function TextEditorWindow:setTextLines(lines)
   if type(lines) ~= "table" then
     return false, "text lines are missing"
@@ -199,6 +228,10 @@ function TextEditorWindow:setTextLines(lines)
   local bytes, err = KonamiText.encode(table.concat(lines, "\n"))
   if not bytes then
     return false, err
+  end
+  local maxBytes = self.textMaxBytes
+  if maxBytes and #bytes > maxBytes then
+    return false, string.format("text is %d bytes; this screen allows %d", #bytes, maxBytes)
   end
   self:setTextBytes(bytes)
   return true

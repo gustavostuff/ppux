@@ -22,6 +22,7 @@
 --   $33      6
 --   $34      "
 --   $35      '
+--   $2E      -     pattern-table slot 46. The intro screens' linked table uses this tile.
 -- The pattern table only has the digits 1, 2, 3, and 6, in that order. There is
 -- no tile for 0, 4, 5, 7, 8, or 9 in this font.
 --
@@ -62,6 +63,7 @@ define(0x32, "3", true)
 define(0x33, "6", true)
 define(0x34, '"', true)
 define(0x35, "'", true)
+define(0x2E, "-", true)
 
 define(0x01, "A")
 define(0x02, "B")
