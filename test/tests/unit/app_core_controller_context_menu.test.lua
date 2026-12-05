@@ -1582,4 +1582,54 @@ describe("core_controller.lua - contextual menu helpers", function()
       error(err)
     end
   end)
+
+  it("un-minimizes the CHR/ROM window when selecting a tile there", function()
+    local winBank = {
+      kind = "chr",
+      _minimized = true,
+      _closed = false,
+      cols = 16,
+      rows = 16,
+      layers = { {} },
+      getVirtualTileHandle = function(_, col, row)
+        if col == 3 and row == 1 then
+          return { index = 19 }
+        end
+        return nil
+      end,
+      setCurrentBank = function() end,
+      setSelected = function() end,
+    }
+    local restored = false
+    local broughtFront = false
+    local app = setmetatable({
+      setStatus = function() end,
+      winBank = winBank,
+      wm = {
+        restoreMinimizedWindow = function(_, win, opts)
+          restored = true
+          expect(win).toBe(winBank)
+          expect(opts and opts.recordUndo).toBe(false)
+          win._minimized = false
+          return true
+        end,
+        setFocus = function()
+          error("setFocus should not be used while minimized; restore first")
+        end,
+        bringToFront = function(_, win)
+          broughtFront = true
+          expect(win).toBe(winBank)
+        end,
+      },
+    }, AppCoreController)
+
+    local result = app:_selectPpuTileInChrWindow({
+      tileIndex = 19,
+      sourceBank = 1,
+    })
+    expect(result).toBe(true)
+    expect(restored).toBe(true)
+    expect(winBank._minimized).toBe(false)
+    expect(broughtFront).toBe(true)
+  end)
 end)

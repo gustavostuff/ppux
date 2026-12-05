@@ -539,9 +539,7 @@ function AppCoreController:_selectPpuTileInChrWindow(context)
 
   Shared.scrollChrWindowToCell(winBank, col, row)
   winBank:setSelected(col, row, sourceBank, { exactChrTile = true })
-  if self.wm and self.wm.setFocus then
-    self.wm:setFocus(winBank)
-  end
+  activateWindowForJump(self.wm, winBank)
 
   self:setStatus(string.format("Selected CHR tile %d in bank %d", context.tileIndex, sourceBank))
   return true
