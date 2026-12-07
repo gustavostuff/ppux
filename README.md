@@ -4,7 +4,7 @@ NES Graphics Studio. Mod classic games or build new Homebrew assets.
 
 <img src="img/readme_images/app_example.png" alt="">
 
-![Version](https://img.shields.io/badge/version-0.2.2_(beta)-6366F1?style=flat)
+![Version](https://img.shields.io/badge/version-0.3.0_(beta)-6366F1?style=flat)
 [![Donate](https://img.shields.io/badge/Donate-ff69b4?style=flat&logo=githubsponsors&logoColor=white)](https://ko-fi.com/tavuntu)
 
 Edit graphics in game-context (as the player sees them), no tile puzzle solving.
@@ -306,7 +306,9 @@ See [ROM palette & patches](#rom-palette--patches) and [Hex grid flows](#hex-gri
 - `Space`: highlight all sprites on the active sprite layer (it's also a toggle).
 - `Ctrl + G`: cycle through different layer grids.
 - `Ctrl + R`: toggle shader coloring on the focused layer (on by default). When off, pixels show gray values matching color codes 0-3.
-- **Right-click or middle-click** drag to move windows. Use the taskbar at the bottom to focus, restore, and manage them.
+- `Ctrl + Z` / `Ctrl + Y`: undo and redo. The history keeps the last 100 edits.
+- **Right-click or middle-click** drag to move windows. The taskbar focuses a window, and clicking its button again minimizes it.
+- Taskbar menu **Sort by title** and **Sort by kind** order the minimized buttons and stack open windows as collapsed headers, top to bottom, then a new column. Run the same command again to reverse the order. **Settings > Group windows** turns each kind into one taskbar button. That button's menu lists the windows in the group.
 
 ### Tile mode
 
@@ -321,6 +323,7 @@ Tile mode is for selection, drag/drop, and tile-level editing in general.
 - `1` to `4` assign palette numbers to selected tiles or sprites where supported.
 - `A` toggles nametable **attribute view** on **PPU Frame** tile layers and **Sketch canvas** windows (palette quadrant colors).
 - `H` / `V` mirror selected sprites on a sprite layer.
+- On a **static sprite** layer or a **PPU Frame** sprite layer, `Shift + Left` / `Shift + Right` cycles every pixel's color index (0-3) on the selected sprites. Animation and OAM windows keep that shortcut for frame delay.
 - On bank windows, `Left/Right` switch banks, `Ctrl + M` toggles 8x8 / 8x16 layout, `M` toggles Mirror X, and `D` toggles diff vs loaded CHR.
 
 ### Edit mode
@@ -417,6 +420,11 @@ After Generating patterns, the sketch toolbar can export a 4KB CHR bank and a 10
 
 Use **New Window > PPU Frame** and the toolbar/right-click menus to edit nametables and sprites. Saving the project keeps layer state and nametable diffs.
 
+Right-click a nametable tile for **Advanced**, when the layer has a pattern table:
+
+- **Optimize tile usage** rewrites later cells that show the same pixels so they share the first cell's tile reference. The CHR tiles and the pattern-table ranges stay as they are.
+- **Select unused in Pattern Table** selects slots in the linked pattern table that this nametable does not use.
+
 When a compressed nametable may grow past its original ROM range, set **`relocateTo`** on the nametable layer so PPUX writes the stream to a new file offset, then patch the game's read pointer with `romPatches`. The app toolbar **Relocation pointer calculator** turns a `relocateTo` file offset into the little-endian `lo` / `hi` bytes for that patch. You still need to find the original table pointers in the ROM yourself.
 
 In other words: if there is empty space that can hold the nametable (with room to spare), you can move the stream there and retarget the game to read it. This is advanced and may be clearer in a video tutorial.
@@ -447,7 +455,7 @@ Several ROM-backed pickers share the same debugger-style **ROM hex grid** (byte 
 
 ---
 
-**ROM palette address** - Double-click a ROM-role palette cell (or use **Connect/Update ROM address** from the cell menu) to open the **Enter color address** modal. Invalid NES color bytes stay hidden. Pick an address, check the swatch, then **Set**. Also, use **Search bytes** to find a hex sequence, the "search mode" is ON only while the search text field is focued.
+**ROM palette address** - Double-click a ROM-role palette cell (or use **Connect/Update ROM address** from the cell menu) to open the **Enter color address** modal. Invalid NES color bytes stay hidden. Pick an address, check the swatch, then **Set**. Also, use **Search bytes** to find a hex sequence. Search mode is on only while the search text field is focused.
 
 <img src="img/readme_images/edit_palette_rom_address.png" alt="ROM palette address hex grid modal">
 
@@ -516,7 +524,7 @@ Patches live on the project as a `romPatches` array. Every entry needs a non-emp
 
 ## Development
 
-Local run (LÖVE 11.5): `love .` from the repo root. The optional `ppux_sketch` C helper accelerates sketch pack, reflect compose/bake, gallery thumbs, flood fill, color masks, PNG->indexed import, and CHR bank full repaints; missing the `.so`/`.dll` falls back to Lua. The optional `ppux_clipboard` helper reads an image from the OS clipboard for OAM Animation paste. Linux links system `libwayland-client` and `libX11`.
+Local run (LÖVE 11.5): `love .` from the repo root. The optional `ppux_sketch` C helper accelerates sketch pack, reflect compose/bake, gallery thumbs, flood fill, color masks, PNG->indexed import, and CHR bank full repaints; missing the `.so`/`.dll` falls back to Lua. The optional `ppux_clipboard` helper reads an image from the OS clipboard for paste into PPU Frame nametables, OAM and PPU sprite layers, and CHR/ROM banks. Linux links system `libwayland-client` and `libX11`.
 
 ```bash
 make -C native/ppux_sketch      # Linux: libppux_sketch.so (also found under native/ppux_sketch/ by love .)
