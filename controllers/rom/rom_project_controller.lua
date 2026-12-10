@@ -1827,6 +1827,32 @@ function M.handleFileDropped(app, file)
     end
     DebugController.log("info", "PNG_DROP", "SpriteController did not handle PNG for %s", fmtWin(spriteTargetWin))
 
+    -- PPU Frame nametable: match each 8x8 quad to the linked pattern table.
+    -- Clipboard image paste stays a pixel paint and does not come through here.
+    if WindowCaps.isPpuFrame(targetWin) then
+      local activeIndex = targetWin.getActiveLayerIndex and targetWin:getActiveLayerIndex() or targetWin.activeLayer or 1
+      local activeLayer = targetWin.layers and targetWin.layers[activeIndex]
+      if activeLayer and activeLayer.kind == "tile" then
+        local NametableUnscrambleController = require("controllers.ppu.nametable_unscramble_controller")
+        local tilesPool = app.appEditState and app.appEditState.tilesPool
+        DebugController.log("info", "PNG_DROP", "Routing PNG to nametable unscramble for %s", fmtWin(targetWin))
+        local ok, msg = NametableUnscrambleController.unscrambleFromPNG(targetWin, file, tilesPool, 0, app)
+        msg = msg or (ok and "Nametable unscrambled" or "Nametable unscramble failed")
+        app:setStatus(msg)
+        if ok then
+          if app.markUnsaved then
+            app:markUnsaved("pixel_edit")
+          end
+          if app.showToast then
+            app:showToast("info", msg)
+          end
+        elseif app.showToast then
+          app:showToast("error", msg)
+        end
+        return
+      end
+    end
+
     DebugController.log("warning", "PNG_DROP", "No compatible PNG drop target. targetWin=%s", fmtWin(targetWin))
     app:setStatus("Drop a PNG on a Sketch canvas, CHR bank, ROM bank, OAM Animation, or PPU Frame sprite layer")
     return

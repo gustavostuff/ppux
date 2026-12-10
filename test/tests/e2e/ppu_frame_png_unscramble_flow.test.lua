@@ -13,7 +13,7 @@ local function firstReadablePath(candidates)
 end
 
 describe("ppu_frame PNG drop flow - routing", function()
-  it("does not unscramble when PNG is dropped on a PPU Frame tile layer", function()
+  it("unscrambles when PNG is dropped on a PPU Frame tile layer", function()
     local harness = E2EHarness.new()
     local ok, err = pcall(function()
       local app = harness:boot()
@@ -53,27 +53,20 @@ describe("ppu_frame PNG drop flow - routing", function()
       end
       harness:dropFile(nametablePngPath)
 
-      local statusText = tostring(app.statusText or "")
+      local statusText = tostring(harness:getStatusText() or "")
       assert(
-        statusText:find("Sketch canvas", 1, true)
-          or statusText:find("OAM Animation", 1, true)
-          or statusText:find("PPU Frame sprite", 1, true),
-        "expected PNG routing status for unsupported PPU tile drop, got: " .. statusText
+        statusText:find("Matched", 1, true)
+          or statusText:find("Pattern table", 1, true)
+          or statusText:find("unscrambl", 1, true),
+        "expected nametable unscramble status, got: " .. statusText
       )
-      assert(not statusText:find("unscrambl", 1, true), "tile-layer PNG should not run unscramble: " .. statusText)
+      assert(
+        not statusText:find("Drop a PNG on a Sketch canvas", 1, true),
+        "tile-layer PNG should unscramble, got: " .. statusText
+      )
 
       local layer = assert(ppuWin.layers and ppuWin.layers[1], "expected tile layer in PPU frame window")
       assert(layer.kind == "tile", "expected first layer to be a tile layer")
-      -- Unscramble would fill 32x30 items; without it the layer stays empty / sparse.
-      local itemCount = 0
-      if type(layer.items) == "table" then
-        for i = 1, #layer.items do
-          if layer.items[i] ~= nil then
-            itemCount = itemCount + 1
-          end
-        end
-      end
-      assert(itemCount < 32 * 30, "expected PPU tile layer not filled by nametable PNG unscramble")
     end)
 
     harness:destroy()

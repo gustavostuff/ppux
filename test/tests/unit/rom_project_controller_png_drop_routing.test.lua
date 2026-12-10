@@ -1,11 +1,13 @@
 local RomProjectController = require("controllers.rom.rom_project_controller")
 local ResolutionController = require("controllers.app.resolution_controller")
 local SpriteController = require("controllers.sprite.sprite_controller")
+local NametableUnscrambleController = require("controllers.ppu.nametable_unscramble_controller")
 
 describe("rom_project_controller.lua - PNG drop routing", function()
   local originalGetScaledMouse
   local originalHandleSpritePngDrop
   local originalGetSelectedSpriteIndicesInOrder
+  local originalUnscrambleFromPNG
 
   local calls
 
@@ -80,12 +82,14 @@ describe("rom_project_controller.lua - PNG drop routing", function()
   beforeEach(function()
     calls = {
       sprite = {},
+      unscramble = {},
       status = {},
     }
 
     originalGetScaledMouse = ResolutionController.getScaledMouse
     originalHandleSpritePngDrop = SpriteController.handleSpritePngDrop
     originalGetSelectedSpriteIndicesInOrder = SpriteController.getSelectedSpriteIndicesInOrder
+    originalUnscrambleFromPNG = NametableUnscrambleController.unscrambleFromPNG
 
     ResolutionController.getScaledMouse = function()
       return { x = 10, y = 10 }
@@ -99,12 +103,24 @@ describe("rom_project_controller.lua - PNG drop routing", function()
       calls.sprite[#calls.sprite + 1] = { app = app, file = file, win = win }
       return true
     end
+
+    NametableUnscrambleController.unscrambleFromPNG = function(win, file, tilesPool, threshold, app)
+      calls.unscramble[#calls.unscramble + 1] = {
+        win = win,
+        file = file,
+        tilesPool = tilesPool,
+        threshold = threshold,
+        app = app,
+      }
+      return true, "Matched 1/1 tiles (1 perfect, 0 empty, 0 fallback, 0 unmatched, 100.0% matched)"
+    end
   end)
 
   afterEach(function()
     ResolutionController.getScaledMouse = originalGetScaledMouse
     SpriteController.handleSpritePngDrop = originalHandleSpritePngDrop
     SpriteController.getSelectedSpriteIndicesInOrder = originalGetSelectedSpriteIndicesInOrder
+    NametableUnscrambleController.unscrambleFromPNG = originalUnscrambleFromPNG
   end)
 
   it("routes PNG to sprite importer for OAM Animation windows", function()
@@ -130,9 +146,10 @@ describe("rom_project_controller.lua - PNG drop routing", function()
 
     expect(#calls.sprite).toBe(1)
     expect(calls.sprite[1].win).toBe(ppuWin)
+    expect(#calls.unscramble).toBe(0)
   end)
 
-  it("does not route PNG to PPU Frame when tile layer is active", function()
+  it("routes PNG to nametable unscramble for PPU Frame when tile layer is active", function()
     local ppuWin = makeWin("ppu_frame", "ppu", {
       { kind = "tile" },
       spriteLayer(),
@@ -140,11 +157,16 @@ describe("rom_project_controller.lua - PNG drop routing", function()
     ppuWin.activeLayer = 1
     ppuWin.getActiveLayerIndex = function() return ppuWin.activeLayer end
     local app = makeApp(ppuWin, ppuWin)
+    local file = makeFile("sheet.png")
 
-    RomProjectController.handleFileDropped(app, makeFile("sheet.png"))
+    RomProjectController.handleFileDropped(app, file)
 
     expect(#calls.sprite).toBe(0)
-    expect(app.statusText).toBe("Drop a PNG on a Sketch canvas, CHR bank, ROM bank, OAM Animation, or PPU Frame sprite layer")
+    expect(#calls.unscramble).toBe(1)
+    expect(calls.unscramble[1].win).toBe(ppuWin)
+    expect(calls.unscramble[1].file).toBe(file)
+    expect(calls.unscramble[1].threshold).toBe(0)
+    expect(app.statusText:find("Matched", 1, true) ~= nil).toBe(true)
   end)
 
   it("does not route PNG to Static Art or Animation sprite windows", function()
