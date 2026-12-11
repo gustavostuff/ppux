@@ -528,7 +528,7 @@ function AppCoreController:toggleFocusedWindowAlwaysOnTop()
   if not focus or focus._closed == true or focus._minimized == true or focus._collapsed == true then
     return false, false
   end
-  if WindowCaps.isAnyPaletteWindow(focus) or WindowCaps.isCrtLens(focus) then
+  if WindowCaps.isCrtLens(focus) then
     return false, false
   end
   focus._alwaysOnTop = not (focus._alwaysOnTop == true)

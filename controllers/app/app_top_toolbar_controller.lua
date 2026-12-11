@@ -487,7 +487,6 @@ local function updateAlwaysOnTopButton(app)
     and not focus._closed
     and not focus._minimized
     and not focus._collapsed
-    and not WindowCaps.isAnyPaletteWindow(focus)
     and not WindowCaps.isCrtLens(focus)
   then
     allow = true
