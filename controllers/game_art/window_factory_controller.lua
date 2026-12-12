@@ -488,6 +488,8 @@ function M.createOamAnimationWindow(w, tilesPool, ensureTiles)
   return win
 end
 
+--- Append every sprite layer from the layout, not just the first. Each keeps its
+--- own origin so groups tied to different actors can share one PPU frame.
 local function addPpuSpriteOverlayLayers(win, w, ensureTiles)
   win.layers = win.layers or {}
 

@@ -455,7 +455,8 @@ function PPUFrameWindow.new(x, y, zoom, data)
   self.romRaw = data.romRaw
   self.nametableStart = data.nametableStart or 0
 
-    -- Sprite overlay state (second layer)
+    -- Sprite overlay bookkeeping. Drawn sprites live on layers of kind "sprite".
+    -- A frame may have more than one; each has its own origin.
   self.spriteData       = nil       -- raw config from project/DB
   self._spriteRuntime   = nil       -- parsed OAM bytes etc.
 
@@ -1333,6 +1334,9 @@ function PPUFrameWindow:getLayerCount()
   return count
 end
 
+--- Nametable plus every sprite layer. Each sprite layer has its own origin, so one
+--- frame can show groups anchored to different actors. Add/Remove sprite still
+--- targets the first sprite layer only.
 function PPUFrameWindow:getNormalInteractiveLayerIndices()
   local PatternLayerGate = require("controllers.window.pattern_layer_gate")
   local out = {}
@@ -1347,7 +1351,6 @@ function PPUFrameWindow:getNormalInteractiveLayerIndices()
       if not select(1, PatternLayerGate.isLayerInteractionLocked(self, i)) then
         out[#out + 1] = i
       end
-      break
     end
   end
   return out

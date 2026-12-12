@@ -26,6 +26,8 @@ local function getNametableLayer(window)
   return fallback
 end
 
+--- Add/Remove sprite uses the first sprite layer. Drawing and layer switching
+--- include every sprite layer on the frame.
 local function getFirstSpriteLayer(window)
   if not (window and window.layers) then return nil, nil end
   for i, layer in ipairs(window.layers) do

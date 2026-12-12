@@ -286,6 +286,8 @@ function AppCoreController:pushPpuFrameNametableUndoIfChanged(win, layerIndex, b
   })
 end
 
+--- Add sprite on a PPU frame inserts into the first sprite layer. Other sprite
+--- layers are edited by selecting them; each has its own origin.
 local function getFirstPpuSpriteLayer(win)
   if not (win and win.getSpriteLayers) then return nil, nil end
   local spriteLayers = win:getSpriteLayers() or {}
