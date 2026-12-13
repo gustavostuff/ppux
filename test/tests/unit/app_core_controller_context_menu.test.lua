@@ -576,6 +576,50 @@ describe("core_controller.lua - contextual menu helpers", function()
     expect(editCalls).toBe(1)
   end)
 
+  it("toggles OAM sprite background priority from the context menu", function()
+    local status = nil
+    local app = setmetatable({
+      setStatus = function(_, message)
+        status = message
+      end,
+      markUnsaved = function() end,
+      undoRedo = { addDragEvent = function() end },
+    }, AppCoreController)
+
+    local sprite = { bank = 1, tile = 3, startAddr = 0x204, attr = 0x02, behindBackground = false }
+    local layer = {
+      kind = "sprite",
+      items = {
+        { bank = 1, tile = 0, startAddr = 0x200 },
+        sprite,
+      },
+    }
+    local win = { kind = "oam_animation", layers = { layer } }
+    local context = {
+      win = win,
+      layerIndex = 1,
+      layer = layer,
+      itemIndex = 2,
+      item = sprite,
+      tileIndex = 3,
+    }
+
+    local items = app:_buildSelectInChrContextMenuItems(context)
+    expect(items[4].text).toBe("Put behind background")
+    items[4].callback()
+    expect(sprite.behindBackground).toBe(true)
+    expect(sprite._behindBackgroundOverrideSet).toBe(true)
+    expect((math.floor(sprite.attr / 32) % 2)).toBe(1)
+    expect(status).toBe("Sprite put behind background")
+
+    local again = app:_buildSelectInChrContextMenuItems(context)
+    expect(again[4].text).toBe("Put on top of background")
+    again[4].callback()
+    expect(sprite.behindBackground).toBe(false)
+    expect((math.floor(sprite.attr / 32) % 2)).toBe(0)
+    expect(status).toBe("Sprite put on top of background")
+  end)
+
   it("enables Reset position on OAM select-in-CHR menu when sprite is offset from ROM base", function()
     local undoAdded = false
     local marked = nil

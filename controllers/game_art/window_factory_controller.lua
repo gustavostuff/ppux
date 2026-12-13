@@ -25,6 +25,14 @@ local LoveCompat = require("utils.love_compat")
 local M = {}
 
 --- Layout disk format for ROM OAM slots (mirrors must match `hydration_controller.snapshotSpriteLayer`).
+local function applyLayoutBehindBackground(item, it)
+  if it and it.behindBackground ~= nil then
+    item.behindBackground = it.behindBackground == true
+    item._behindBackgroundOverrideSet = true
+  end
+  return item
+end
+
 local function spriteOamSlotItemFromLayout(it)
   local item = {
     startAddr = it.startAddr,
@@ -36,6 +44,10 @@ local function spriteOamSlotItemFromLayout(it)
     _mirrorXOverrideSet = (it.mirrorX ~= nil),
     _mirrorYOverrideSet = (it.mirrorY ~= nil),
   }
+  if it.behindBackground ~= nil then
+    item.behindBackground = it.behindBackground == true
+    item._behindBackgroundOverrideSet = true
+  end
   if type(it.baseX) == "number" then
     item.baseX = it.baseX
   end
@@ -258,7 +270,7 @@ function M.createStaticArtWindow(w, tilesPool, ensureTiles)
         for _, it in ipairs(Lsrc.items or {}) do
           if it.bank and it.tile then
             ensureTiles(it.bank)
-            table.insert(spriteLayer.items, {
+            table.insert(spriteLayer.items, applyLayoutBehindBackground({
               x = it.x or 0,
               y = it.y or 0,
               bank = it.bank,
@@ -268,7 +280,7 @@ function M.createStaticArtWindow(w, tilesPool, ensureTiles)
               mirrorY = it.mirrorY,
               _mirrorXOverrideSet = (it.mirrorX ~= nil),
               _mirrorYOverrideSet = (it.mirrorY ~= nil),
-            })
+            }, it))
           end
         end
       end
@@ -365,7 +377,7 @@ function M.createAnimationWindow(w, tilesPool, ensureTiles)
         for _, it in ipairs(Lsrc.items or {}) do
           if it.bank and it.tile then
             ensureTiles(it.bank)
-            table.insert(spriteLayer.items, {
+            table.insert(spriteLayer.items, applyLayoutBehindBackground({
               x = it.x or 0,
               y = it.y or 0,
               bank = it.bank,
@@ -375,7 +387,7 @@ function M.createAnimationWindow(w, tilesPool, ensureTiles)
               mirrorY = it.mirrorY,
               _mirrorXOverrideSet = (it.mirrorX ~= nil),
               _mirrorYOverrideSet = (it.mirrorY ~= nil),
-            })
+            }, it))
           end
         end
         if SpriteController and SpriteController.hydrateSpriteLayer then
@@ -458,7 +470,7 @@ function M.createOamAnimationWindow(w, tilesPool, ensureTiles)
             if it.bank ~= nil then
               ensureTiles(it.bank)
             end
-            table.insert(spriteLayer.items, {
+            table.insert(spriteLayer.items, applyLayoutBehindBackground({
               bank = it.bank,
               tile = it.tile,
               dx = it.dx,
@@ -470,7 +482,7 @@ function M.createOamAnimationWindow(w, tilesPool, ensureTiles)
               mirrorY = it.mirrorY,
               _mirrorXOverrideSet = (it.mirrorX ~= nil),
               _mirrorYOverrideSet = (it.mirrorY ~= nil),
-            })
+            }, it))
           end
         end
       end
@@ -520,7 +532,7 @@ local function addPpuSpriteOverlayLayers(win, w, ensureTiles)
           if it.bank ~= nil then
             ensureTiles(it.bank)
           end
-          table.insert(spriteLayer.items, {
+          table.insert(spriteLayer.items, applyLayoutBehindBackground({
             bank = it.bank,
             tile = it.tile,
             dx = it.dx,
@@ -532,7 +544,7 @@ local function addPpuSpriteOverlayLayers(win, w, ensureTiles)
             mirrorY = it.mirrorY,
             _mirrorXOverrideSet = (it.mirrorX ~= nil),
             _mirrorYOverrideSet = (it.mirrorY ~= nil),
-          })
+          }, it))
         end
       end
 

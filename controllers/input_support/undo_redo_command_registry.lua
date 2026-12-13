@@ -483,6 +483,18 @@ local function applySpriteState(sprite, state)
   if state.mirrorYOverrideSet ~= nil then
     sprite._mirrorYOverrideSet = (state.mirrorYOverrideSet == true)
   end
+  if state.behindBackgroundSet ~= nil then
+    if state.behindBackgroundSet then
+      sprite.behindBackground = state.behindBackground == true
+    else
+      sprite.behindBackground = nil
+    end
+  elseif state.behindBackground ~= nil then
+    sprite.behindBackground = state.behindBackground == true
+  end
+  if state.behindBackgroundOverrideSet ~= nil then
+    sprite._behindBackgroundOverrideSet = state.behindBackgroundOverrideSet == true
+  end
   if state.attrSet ~= nil then
     if state.attrSet then
       sprite.attr = state.attr
@@ -1278,6 +1290,8 @@ local function describeSpriteDrag(event)
     return "Sprite copy"
   elseif mode == "mirror" then
     return "Sprite mirror"
+  elseif mode == "priority" then
+    return "Sprite priority"
   elseif mode == "palette" then
     return "Sprite palette"
   elseif mode == "sprite_binding" then

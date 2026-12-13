@@ -15,18 +15,19 @@ local function mergePaletteIntoAttr(attr, paletteNumber)
   return (attr - (attr % 4)) + palBits
 end
 
+local function setBit(byte, bitIndex, on)
+  local pow = 2 ^ bitIndex
+  local cur = math.floor(byte / pow) % 2
+  if on and cur == 0 then
+    byte = byte + pow
+  elseif (not on) and cur == 1 then
+    byte = byte - pow
+  end
+  return byte
+end
+
 local function applyMirrorToAttr(attr, mirrorX, mirrorY)
   attr = clamp(attr or 0, 0, 255)
-  local function setBit(byte, bitIndex, on)
-    local pow = 2 ^ bitIndex
-    local cur = math.floor(byte / pow) % 2
-    if on and cur == 0 then
-      byte = byte + pow
-    elseif (not on) and cur == 1 then
-      byte = byte - pow
-    end
-    return byte
-  end
   if mirrorX ~= nil then
     attr = setBit(attr, 6, mirrorX and true or false)
   end
@@ -34,6 +35,26 @@ local function applyMirrorToAttr(attr, mirrorX, mirrorY)
     attr = setBit(attr, 7, mirrorY and true or false)
   end
   return attr
+end
+
+--- NES OAM attribute bit 5: sprite draws behind opaque background pixels.
+local function applyBehindBackgroundToAttr(attr, behindBackground)
+  attr = clamp(attr or 0, 0, 255)
+  if behindBackground == nil then
+    return attr
+  end
+  return setBit(attr, 5, behindBackground == true)
+end
+
+function SpriteTransformController.spriteIsBehindBackground(sprite)
+  if not sprite then
+    return false
+  end
+  if sprite.behindBackground ~= nil then
+    return sprite.behindBackground == true
+  end
+  local attr = tonumber(sprite.attr) or 0
+  return (math.floor(attr / 32) % 2) == 1
 end
 
 local function getSpriteWorldPosition(sprite)
@@ -82,6 +103,7 @@ local function normalizeOAMAttrFromSpriteState(sprite)
   attr = math.floor(attr)
   attr = mergePaletteIntoAttr(attr, sprite.paletteNumber)
   attr = applyMirrorToAttr(attr, sprite.mirrorX, sprite.mirrorY)
+  attr = applyBehindBackgroundToAttr(attr, sprite.behindBackground)
   sprite.attr = attr
 end
 
@@ -162,6 +184,12 @@ local function syncSharedOAMFieldsIntoTarget(target, source, opts)
     end
     if source._mirrorYOverrideSet ~= nil then
       target._mirrorYOverrideSet = source._mirrorYOverrideSet == true
+    end
+    if source.behindBackground ~= nil then
+      target.behindBackground = source.behindBackground == true
+    end
+    if source._behindBackgroundOverrideSet ~= nil then
+      target._behindBackgroundOverrideSet = source._behindBackgroundOverrideSet == true
     end
   end
 
@@ -335,6 +363,32 @@ function SpriteTransformController.toggleMirrorForSelection(SpriteController, wi
   end
 
   return #valid, (#valid == 1) and valid[1] or nil
+end
+
+--- Set OAM background priority on these sprites. `behind` true uses attribute bit 5.
+--- Returns how many sprites changed.
+function SpriteTransformController.setBehindBackground(SpriteController, win, sprites, behind)
+  behind = behind == true
+  local changed = {}
+  for _, sprite in ipairs(sprites or {}) do
+    if sprite and sprite.removed ~= true then
+      local current = SpriteTransformController.spriteIsBehindBackground(sprite)
+      if current ~= behind then
+        sprite.behindBackground = behind
+        sprite._behindBackgroundOverrideSet = true
+        normalizeOAMAttrFromSpriteState(sprite)
+        changed[#changed + 1] = sprite
+      end
+    end
+  end
+  for _, sprite in ipairs(changed) do
+    SpriteController.syncSharedOAMSpriteState(win, sprite, {
+      syncPosition = false,
+      syncVisual = true,
+      syncAttr = true,
+    })
+  end
+  return #changed
 end
 
 return SpriteTransformController

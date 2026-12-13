@@ -21,6 +21,8 @@ local ModalPanelUtils = require("ui.modals.panel_modal_utils")
 local PpuRange = require("controllers.app.ppu_frame_range_helpers")
 local BankViewController = require("controllers.chr.bank_view_controller")
 local PaletteActivationController = require("controllers.palette.palette_activation_controller")
+local SpriteLayerDraw = require("ui.windows_system.sprite_layer_draw")
+local NametableHelpers = require("ui.windows_system.ppu_frame_nametable_helpers")
 
 local WINDOW_SHADOW_OFFSET_X = 2
 local WINDOW_SHADOW_OFFSET_Y = 2
@@ -1478,7 +1480,11 @@ drawNormalWindow = function(app, w, wm)
       for li = 1, #layers do table.insert(drawOrder, li) end
     end
 
-    for _, li in ipairs(drawOrder) do
+    local drawSteps = SpriteLayerDraw.planLayerDrawSteps(layers, drawOrder, function(L)
+      return NametableHelpers.isNametableLayer(L) and L.attrMode ~= true
+    end)
+    for _, step in ipairs(drawSteps) do
+      local li = step.layerIndex
       local L = layers[li]
       if L then
         if WindowCaps.isPpuFrame(w) and w.isLayerVisibleInMode and not w:isLayerVisibleInMode(li) then
@@ -1486,13 +1492,16 @@ drawNormalWindow = function(app, w, wm)
         end
         local layerOpacity = (L.opacity ~= nil) and L.opacity or 1.0
         if layerOpacity > 0.001 then
-          if L.kind == "sprite" then
+          if step.kind == "sprite" then
             local skipSprites = w.isPatternTableInteractionLocked
               and select(1, w:isPatternTableInteractionLocked(li))
             if not skipSprites then
-              w:drawSprites(nil, isFocused, li, app.appEditState.romRaw)
+              w:drawSprites(nil, isFocused, li, app.appEditState.romRaw, {
+                spritePriority = step.spritePriority,
+                skipOriginGuides = step.spritePriority == "behind",
+              })
             end
-          elseif L.kind == "canvas" then
+          elseif step.kind == "canvas" then
             drawCanvasLayer(app, w, li, isFocused)
           else
             drawTileLayer(app, w, li, isFocused)

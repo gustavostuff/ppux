@@ -21,6 +21,9 @@ function M.captureSpriteState(sprite)
     mirrorY = sprite.mirrorY == true,
     mirrorXOverrideSet = (sprite._mirrorXOverrideSet == true),
     mirrorYOverrideSet = (sprite._mirrorYOverrideSet == true),
+    behindBackgroundSet = (sprite.behindBackground ~= nil),
+    behindBackground = sprite.behindBackground == true,
+    behindBackgroundOverrideSet = (sprite._behindBackgroundOverrideSet == true),
     attrSet = (sprite.attr ~= nil),
     attr = sprite.attr,
     paletteNumberSet = (sprite.paletteNumber ~= nil),
@@ -72,6 +75,9 @@ function M.statesEqual(a, b)
     and (a.mirrorY == true) == (b.mirrorY == true)
     and (a.mirrorXOverrideSet == true) == (b.mirrorXOverrideSet == true)
     and (a.mirrorYOverrideSet == true) == (b.mirrorYOverrideSet == true)
+    and (a.behindBackgroundSet == true) == (b.behindBackgroundSet == true)
+    and (a.behindBackground == true) == (b.behindBackground == true)
+    and (a.behindBackgroundOverrideSet == true) == (b.behindBackgroundOverrideSet == true)
     and (a.attrSet == true) == (b.attrSet == true)
     and a.attr == b.attr
     and (a.paletteNumberSet == true) == (b.paletteNumberSet == true)

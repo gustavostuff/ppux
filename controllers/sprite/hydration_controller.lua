@@ -177,6 +177,9 @@ function M.hydrateSpriteLayer(layer, opts)
       if s._paletteNumberOverrideSet == nil then
         s._paletteNumberOverrideSet = false
       end
+      if s._behindBackgroundOverrideSet == nil then
+        s._behindBackgroundOverrideSet = false
+      end
 
       local bytes = chr.readBytesFromRange(romRaw, s.startAddr, s.startAddr + 3)
       if bytes and #bytes >= 4 then
@@ -210,6 +213,11 @@ function M.hydrateSpriteLayer(layer, opts)
         end
         if s._mirrorYOverrideSet == true and s.mirrorY ~= nil then
           mirrorY = (s.mirrorY == true)
+        end
+        local behindFromAttr = (math.floor(attr / 32) % 2) == 1
+        local behind = behindFromAttr
+        if s._behindBackgroundOverrideSet == true and s.behindBackground ~= nil then
+          behind = (s.behindBackground == true)
         end
 
         -- baseX/Y are the original ROM bytes. Save bakes base+dx into romRaw, and the
@@ -253,10 +261,20 @@ function M.hydrateSpriteLayer(layer, opts)
           local palBits = (math.floor(palNum) - 1) % 4
           attr = (attr - (attr % 4)) + palBits
         end
+        if s._behindBackgroundOverrideSet == true then
+          local pow = 32
+          local cur = math.floor(attr / pow) % 2
+          if behind and cur == 0 then
+            attr = attr + pow
+          elseif (not behind) and cur == 1 then
+            attr = attr - pow
+          end
+        end
         s.attr = attr
         s.paletteNumber = palNum
         s.mirrorX = mirrorX
         s.mirrorY = mirrorY
+        s.behindBackground = behind
 
         local editBaseX = s.baseX
         local editBaseY = s.baseY
@@ -294,6 +312,7 @@ function M.hydrateSpriteLayer(layer, opts)
 
     if s.mirrorX == nil then s.mirrorX = false end
     if s.mirrorY == nil then s.mirrorY = false end
+    if s.behindBackground == nil then s.behindBackground = false end
   end
 end
 
@@ -325,7 +344,7 @@ function M.snapshotSpriteLayer(layer, opts)
     local entry
     if s.startAddr then
       -- ROM OAM slots: startAddr, optional editor displacement vs ROM bytes,
-      -- and explicit palette/mirror overrides (ROM attr bits otherwise).
+      -- and explicit palette/mirror/priority overrides (ROM attr bits otherwise).
       entry = { startAddr = s.startAddr }
       -- Clone needs the in-memory ROM baseline. Project save must not persist it:
       -- reload applies dx to the original ROM, which is what puts sprites back
@@ -355,6 +374,9 @@ function M.snapshotSpriteLayer(layer, opts)
       if s._mirrorYOverrideSet == true then
         entry.mirrorY = (s.mirrorY == true)
       end
+      if s._behindBackgroundOverrideSet == true then
+        entry.behindBackground = (s.behindBackground == true)
+      end
     else
       entry = {
         paletteNumber = s.paletteNumber,
@@ -365,6 +387,9 @@ function M.snapshotSpriteLayer(layer, opts)
         x = s.x or s.worldX or 0,
         y = s.y or s.worldY or 0,
       }
+      if s._behindBackgroundOverrideSet == true then
+        entry.behindBackground = (s.behindBackground == true)
+      end
     end
 
     table.insert(out.items, entry)
@@ -425,6 +450,13 @@ function M.applySnapshotToSpriteLayer(layer, snapshot, opts)
       target.mirrorY = nil
       target._mirrorYOverrideSet = false
     end
+    if entry.behindBackground ~= nil then
+      target.behindBackground = entry.behindBackground == true
+      target._behindBackgroundOverrideSet = true
+    else
+      target.behindBackground = nil
+      target._behindBackgroundOverrideSet = false
+    end
   end
 
   local items = layer.items or {}
@@ -469,6 +501,13 @@ function M.applySnapshotToSpriteLayer(layer, snapshot, opts)
       s._mirrorYOverrideSet = (entry.mirrorY ~= nil)
       s.mirrorX = entry.mirrorX
       s.mirrorY = entry.mirrorY
+      if entry.behindBackground ~= nil then
+        s.behindBackground = entry.behindBackground == true
+        s._behindBackgroundOverrideSet = true
+      else
+        s.behindBackground = nil
+        s._behindBackgroundOverrideSet = false
+      end
       s.startAddr = nil
       s.x = entry.x or 0
       s.y = entry.y or 0
@@ -479,6 +518,8 @@ function M.applySnapshotToSpriteLayer(layer, snapshot, opts)
         paletteNumber = entry.paletteNumber,
         mirrorX = (entry.mirrorX ~= nil) and entry.mirrorX or false,
         mirrorY = (entry.mirrorY ~= nil) and entry.mirrorY or false,
+        behindBackground = (entry.behindBackground ~= nil) and (entry.behindBackground == true) or nil,
+        _behindBackgroundOverrideSet = (entry.behindBackground ~= nil),
         x = entry.x or 0,
         y = entry.y or 0,
       }

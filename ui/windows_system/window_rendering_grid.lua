@@ -84,7 +84,7 @@ function Window:drawGrid(renderCell, isFocused, layerIndex)
   love.graphics.setColor(colors.white)
 end
 
-function Window:drawSprites(renderSprite, isFocused, layerIndex, romRaw)
+function Window:drawSprites(renderSprite, isFocused, layerIndex, romRaw, opts)
   -- Similar structure to drawGrid but for sprite layers
   if not self.layers then return end
 
@@ -117,13 +117,16 @@ function Window:drawSprites(renderSprite, isFocused, layerIndex, romRaw)
   love.graphics.translate(-scol * gcw, -srow * gch)
 
   local isActiveLayer = (self.activeLayer == li)
+  opts = opts or {}
 
-  SpriteLayerDraw.drawSpriteOriginGuidesIfNeeded({
-    windowKind = self.kind,
-    showSpriteOriginGuides = self.showSpriteOriginGuides,
-    layer = L,
-    isActiveLayer = isActiveLayer,
-  })
+  if opts.skipOriginGuides ~= true then
+    SpriteLayerDraw.drawSpriteOriginGuidesIfNeeded({
+      windowKind = self.kind,
+      showSpriteOriginGuides = self.showSpriteOriginGuides,
+      layer = L,
+      isActiveLayer = isActiveLayer,
+    })
+  end
 
   local viewMinX = scol * gcw
   local viewMinY = srow * gch
@@ -143,6 +146,7 @@ function Window:drawSprites(renderSprite, isFocused, layerIndex, romRaw)
     isActiveLayer = isActiveLayer,
     spriteLayerIndex = li,
     renderSprite = renderSprite,
+    spritePriority = opts.spritePriority,
   })
 
   love.graphics.pop()

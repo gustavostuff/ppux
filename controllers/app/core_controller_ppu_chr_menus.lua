@@ -1086,6 +1086,81 @@ function AppCoreController:_buildSelectInChrContextMenuItems(context)
         end
       end,
     })
+    local clicked = context.item or (context.layer.items and context.layer.items[context.itemIndex])
+    local SpriteController = require("controllers.sprite.sprite_controller")
+    local behind = SpriteController.spriteIsBehindBackground(clicked)
+    table.insert(items, 4, {
+      text = behind and "Put on top of background" or "Put behind background",
+      menuGroup = "sel_chr_sprite_priority",
+      enabled = clicked ~= nil,
+      callback = function()
+        local layer = context.layer
+        local indices = SpriteController.getSelectedSpriteIndices(layer)
+        local includesClicked = false
+        for _, idx in ipairs(indices) do
+          if idx == context.itemIndex then
+            includesClicked = true
+            break
+          end
+        end
+        if not includesClicked or #indices == 0 then
+          indices = { context.itemIndex }
+        end
+        local SpriteStateSnapshot = require("controllers.sprite.sprite_state_snapshot")
+        local sprites = {}
+        local beforeBySprite = {}
+        local layerItems = layer.items or {}
+        for _, idx in ipairs(indices) do
+          local sprite = layerItems[idx]
+          if sprite and sprite.removed ~= true then
+            sprites[#sprites + 1] = sprite
+            beforeBySprite[sprite] = SpriteStateSnapshot.captureSpriteState(sprite)
+          end
+        end
+        local wantBehind = not behind
+        local changed = SpriteController.setBehindBackground(context.win, sprites, wantBehind)
+        if changed > 0 and self.undoRedo and self.undoRedo.addDragEvent then
+          local actions = {}
+          for _, sprite in ipairs(sprites) do
+            local beforeState = beforeBySprite[sprite]
+            local afterState = SpriteStateSnapshot.captureSpriteState(sprite)
+            if beforeState and afterState and not SpriteStateSnapshot.statesEqual(beforeState, afterState) then
+              actions[#actions + 1] = {
+                win = context.win,
+                layerIndex = context.layerIndex,
+                sprite = sprite,
+                before = beforeState,
+                after = afterState,
+              }
+            end
+          end
+          if #actions > 0 then
+            self.undoRedo:addDragEvent({
+              type = "sprite_drag",
+              mode = "priority",
+              sync = {
+                syncPosition = false,
+                syncVisual = true,
+                syncAttr = true,
+              },
+              actions = actions,
+            })
+          end
+        end
+        if self.markUnsaved and changed > 0 then
+          self:markUnsaved("sprite_priority")
+        end
+        if changed <= 0 then
+          self:setStatus(wantBehind and "Sprite already behind background" or "Sprite already on top of background")
+        elseif changed == 1 then
+          self:setStatus(wantBehind and "Sprite put behind background" or "Sprite put on top of background")
+        else
+          self:setStatus(wantBehind
+            and string.format("Put %d sprites behind background", changed)
+            or string.format("Put %d sprites on top of background", changed))
+        end
+      end,
+    })
   end
   if context and context.layer and context.layer._runtimePatternTableRefLayer == true then
     items[#items + 1] = {

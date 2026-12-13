@@ -211,6 +211,7 @@ function AppCoreController.new()
     pixel_edit = true,
     tile_move = true,
     sprite_move = true,
+    sprite_priority = true,
     palette_color_change = true,
     rom_palette_address_change = true,
     sprite_remove = true,

@@ -99,7 +99,7 @@ end
 -- sprite layers that reference the same ROM OAM sprite (identified by startAddr).
 -- opts:
 --   syncPosition (default true)
---   syncVisual   (default true) -> paletteNumber / mirrorX / mirrorY
+--   syncVisual   (default true) -> paletteNumber / mirrorX / mirrorY / behindBackground
 --   syncAttr     (default true) -> normalized attr from current sprite state
 -- Returns number of sprites updated (including the source sprite).
 function SpriteController.syncSharedOAMSpriteState(win, sourceSprite, opts)
@@ -113,6 +113,15 @@ end
 -- Returns: updatedCount, singleSpriteOrNil
 function SpriteController.toggleMirrorForSelection(win, layer, axis)
   return SpriteTransformController.toggleMirrorForSelection(SpriteController, win, layer, axis)
+end
+
+function SpriteController.spriteIsBehindBackground(sprite)
+  return SpriteTransformController.spriteIsBehindBackground(sprite)
+end
+
+--- behind: true puts the sprites behind the background (OAM attribute bit 5).
+function SpriteController.setBehindBackground(win, sprites, behind)
+  return SpriteTransformController.setBehindBackground(SpriteController, win, sprites, behind)
 end
 
 -- Start/stop/update marquee selection (screen coords)

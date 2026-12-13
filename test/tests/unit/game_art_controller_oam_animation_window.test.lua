@@ -198,6 +198,148 @@ describe("game_art_controller.lua - oam_animation hydration", function()
     expect(s._mirrorYOverrideSet).toBe(true)
   end)
 
+  it("loads behind-background overrides and writes OAM attribute bit 5", function()
+    local startAddr = 60
+    local romRaw = makeRom(128, {
+      [startAddr + 0] = 10,
+      [startAddr + 1] = 7,
+      [startAddr + 2] = 0x00,
+      [startAddr + 3] = 20,
+    })
+
+    local layout = {
+      currentBank = 1,
+      windows = {
+        {
+          id = "oam_priority_reload",
+          title = "OAM Priority Reload",
+          kind = "oam_animation",
+          x = 10,
+          y = 10,
+          cellW = 8,
+          cellH = 8,
+          cols = 32,
+          rows = 30,
+          visibleCols = 16,
+          visibleRows = 16,
+          zoom = 2,
+          activeLayer = 1,
+          layers = {
+            {
+              kind = "sprite",
+              name = "Frame 1",
+              mode = "8x8",
+              items = {
+                {
+                  startAddr = startAddr,
+                  behindBackground = true,
+                },
+              },
+            },
+          },
+        },
+      },
+    }
+
+    local wm = WM.new()
+    local tilesPool = {
+      [1] = {
+        [7] = { _bankIndex = 1, index = 7, pixels = {} },
+      },
+    }
+    local function ensureTiles(bankIdx)
+      tilesPool[bankIdx] = tilesPool[bankIdx] or {}
+    end
+
+    local result, err = GameArtController.buildWindowsFromLayout(layout, {
+      wm = wm,
+      tilesPool = tilesPool,
+      ensureTiles = ensureTiles,
+      romRaw = romRaw,
+    })
+
+    expect(err).toBeNil()
+    expect(result).toBeTruthy()
+
+    local win = wm:getWindows()[1]
+    local s = win.layers[1].items[1]
+    expect(s.behindBackground).toBe(true)
+    expect(s._behindBackgroundOverrideSet).toBe(true)
+    expect((math.floor(s.attr / 32) % 2)).toBe(1)
+
+    local snap = SpriteController.snapshotSpriteLayer(win.layers[1])
+    expect(snap.items[1].behindBackground).toBe(true)
+
+    local updated, writeErr = SpriteController.applyDisplacementsToROMForWindows({ win }, romRaw)
+    expect(writeErr).toBeNil()
+    local bytes = chr.readBytesFromRange(updated, startAddr, startAddr + 3)
+    expect((math.floor(bytes[3] / 32) % 2)).toBe(1)
+  end)
+
+  it("derives behind-background from OAM attribute bit 5 when the project has no override", function()
+    local startAddr = 60
+    local romRaw = makeRom(128, {
+      [startAddr + 0] = 10,
+      [startAddr + 1] = 7,
+      [startAddr + 2] = 0x20,
+      [startAddr + 3] = 20,
+    })
+
+    local layout = {
+      currentBank = 1,
+      windows = {
+        {
+          id = "oam_priority_rom",
+          title = "OAM Priority ROM",
+          kind = "oam_animation",
+          x = 10,
+          y = 10,
+          cellW = 8,
+          cellH = 8,
+          cols = 32,
+          rows = 30,
+          visibleCols = 16,
+          visibleRows = 16,
+          zoom = 2,
+          activeLayer = 1,
+          layers = {
+            {
+              kind = "sprite",
+              name = "Frame 1",
+              mode = "8x8",
+              items = {
+                { startAddr = startAddr },
+              },
+            },
+          },
+        },
+      },
+    }
+
+    local wm = WM.new()
+    local tilesPool = {
+      [1] = {
+        [7] = { _bankIndex = 1, index = 7, pixels = {} },
+      },
+    }
+    local function ensureTiles(bankIdx)
+      tilesPool[bankIdx] = tilesPool[bankIdx] or {}
+    end
+
+    local _, err = GameArtController.buildWindowsFromLayout(layout, {
+      wm = wm,
+      tilesPool = tilesPool,
+      ensureTiles = ensureTiles,
+      romRaw = romRaw,
+    })
+    expect(err).toBeNil()
+
+    local s = wm:getWindows()[1].layers[1].items[1]
+    expect(s.behindBackground).toBe(true)
+    expect(s._behindBackgroundOverrideSet).toBe(false)
+    expect(SpriteController.spriteIsBehindBackground(s)).toBe(true)
+  end)
+
   it("derives paletteNumber from attr bits when project item omits paletteNumber", function()
     local startAddr = 44 -- 0-based ROM address
     local romRaw = makeRom(128, {

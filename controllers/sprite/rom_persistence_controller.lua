@@ -28,18 +28,19 @@ local function mergePaletteIntoAttr(attr, paletteNumber)
   return (attr - (attr % 4)) + palBits
 end
 
+local function setBit(byte, bitIndex, on)
+  local pow = 2 ^ bitIndex
+  local cur = math.floor(byte / pow) % 2
+  if on and cur == 0 then
+    byte = byte + pow
+  elseif (not on) and cur == 1 then
+    byte = byte - pow
+  end
+  return byte
+end
+
 local function applyMirrorToAttr(attr, mirrorX, mirrorY)
   attr = clamp(attr or 0, 0, 255)
-  local function setBit(byte, bitIndex, on)
-    local pow = 2 ^ bitIndex
-    local cur = math.floor(byte / pow) % 2
-    if on and cur == 0 then
-      byte = byte + pow
-    elseif (not on) and cur == 1 then
-      byte = byte - pow
-    end
-    return byte
-  end
   if mirrorX ~= nil then
     attr = setBit(attr, 6, mirrorX and true or false)
   end
@@ -47,6 +48,14 @@ local function applyMirrorToAttr(attr, mirrorX, mirrorY)
     attr = setBit(attr, 7, mirrorY and true or false)
   end
   return attr
+end
+
+local function applyBehindBackgroundToAttr(attr, behindBackground)
+  attr = clamp(attr or 0, 0, 255)
+  if behindBackground == nil then
+    return attr
+  end
+  return setBit(attr, 5, behindBackground == true)
 end
 
 local function buildSpriteBytes(s)
@@ -65,6 +74,7 @@ local function buildSpriteBytes(s)
   tileByte = clamp(tileByte, 0, 255)
   attr = mergePaletteIntoAttr(attr, s.paletteNumber)
   attr = applyMirrorToAttr(attr, s.mirrorX, s.mirrorY)
+  attr = applyBehindBackgroundToAttr(attr, s.behindBackground)
 
   return { newY, tileByte, attr, newX }, attr
 end
@@ -144,6 +154,7 @@ local function scoreSpriteCandidate(s)
 
   if s._mirrorXOverrideSet == true then score = score + 16 end
   if s._mirrorYOverrideSet == true then score = score + 16 end
+  if s._behindBackgroundOverrideSet == true then score = score + 16 end
 
   if s.mirrorX ~= nil then score = score + 8 end
   if s.mirrorY ~= nil then score = score + 8 end

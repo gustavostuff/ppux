@@ -111,9 +111,11 @@ local function clearOamSpriteEditorOverrides(s)
   s._mirrorXOverrideSet = false
   s._mirrorYOverrideSet = false
   s._paletteNumberOverrideSet = false
+  s._behindBackgroundOverrideSet = false
   s.mirrorX = nil
   s.mirrorY = nil
   s.paletteNumber = nil
+  s.behindBackground = nil
   s.dx = 0
   s.dy = 0
   s.hasMoved = false

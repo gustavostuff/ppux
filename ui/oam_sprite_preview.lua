@@ -45,6 +45,10 @@ local function applyAppearanceSeed(dst, src)
     dst._mirrorYOverrideSet = true
     dst.mirrorY = src.mirrorY == true
   end
+  if src._behindBackgroundOverrideSet == true then
+    dst._behindBackgroundOverrideSet = true
+    dst.behindBackground = src.behindBackground == true
+  end
   if src.paletteNumber ~= nil then
     dst.paletteNumber = src.paletteNumber
   end

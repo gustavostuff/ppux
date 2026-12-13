@@ -159,6 +159,67 @@ function M.drawDefaultSpriteBody(L, s, isActiveLayer, cw, ch, mode, layerOpacity
   ShaderPaletteController.releaseShader()
 end
 
+--- `spritePriority` nil draws every sprite. "behind" / "front" split OAM background priority.
+--- Sprites stay on their OAM layer for hit testing; this only filters the raster pass.
+function M.includesSpriteInPass(sprite, spritePriority)
+  if spritePriority ~= "behind" and spritePriority ~= "front" then
+    return true
+  end
+  local behind = SpriteController.spriteIsBehindBackground(sprite)
+  if spritePriority == "behind" then
+    return behind
+  end
+  return not behind
+end
+
+--- Render-only order. Behind-background sprites are emitted once, immediately before
+--- the first background layer, and omitted from the later sprite-layer pass.
+--- Each step: { layerIndex, kind = "sprite"|"tile"|"canvas", spritePriority = "behind"|"front"|nil }
+function M.planLayerDrawSteps(layers, drawOrder, isBackgroundLayer)
+  local steps = {}
+  local hasBackground = false
+  for _, li in ipairs(drawOrder or {}) do
+    local L = layers and layers[li]
+    if L and isBackgroundLayer and isBackgroundLayer(L) then
+      hasBackground = true
+      break
+    end
+  end
+
+  local behindQueued = false
+  for _, li in ipairs(drawOrder or {}) do
+    local L = layers and layers[li]
+    if L then
+      if L.kind == "sprite" then
+        steps[#steps + 1] = {
+          layerIndex = li,
+          kind = "sprite",
+          spritePriority = hasBackground and "front" or nil,
+        }
+      else
+        if hasBackground and not behindQueued and isBackgroundLayer(L) then
+          behindQueued = true
+          for _, sli in ipairs(drawOrder) do
+            local SL = layers[sli]
+            if SL and SL.kind == "sprite" then
+              steps[#steps + 1] = {
+                layerIndex = sli,
+                kind = "sprite",
+                spritePriority = "behind",
+              }
+            end
+          end
+        end
+        steps[#steps + 1] = {
+          layerIndex = li,
+          kind = (L.kind == "canvas") and "canvas" or "tile",
+        }
+      end
+    end
+  end
+  return steps
+end
+
 --- Draw every sprite in one layer in **current content pixel space** (caller applies window pan/zoom/scissor).
 --- opts.layer, opts.romRaw, opts.cellW, opts.cellH
 --- opts.viewMinX/Y, viewMaxX/Y - rectangle used for OAM wrap-preview culling
@@ -166,6 +227,7 @@ end
 --- opts.isActiveLayer - shader palette active flag
 --- opts.spriteLayerIndex - passed to renderSprite as index (optional)
 --- opts.renderSprite - optional function(L, s, isActiveLayer, ch, mode, idx, spriteW, spriteH, layerOpacity, romRaw)
+--- opts.spritePriority - nil, "behind", or "front"
 function M.drawSpriteLayerInContentSpace(opts)
   opts = opts or {}
   local L = opts.layer
@@ -206,8 +268,9 @@ function M.drawSpriteLayerInContentSpace(opts)
   local renderSprite = opts.renderSprite
   local liIdx = tonumber(opts.spriteLayerIndex) or 1
 
+  local spritePriority = opts.spritePriority
   for idx, s in ipairs(items) do
-    if s.removed == true then
+    if s.removed == true or not M.includesSpriteInPass(s, spritePriority) then
       goto sprite_draw_continue
     end
 
