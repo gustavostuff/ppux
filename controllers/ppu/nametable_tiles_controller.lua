@@ -480,6 +480,28 @@ local function recordSwap(win, idx)
   end
 end
 
+--- Write the nametable byte hidden under an on-the-fly overlay.
+--- The displayed byte stays the overlay tile. Returns false when the cell is not an overlay.
+function M.setRealNametableByte(win, layer, col, row, byteVal)
+  if not (win and layer and type(col) == "number" and type(row) == "number") then
+    return false
+  end
+  local cols = win.cols or 32
+  if not M.isOnTheFlyReplacementCell(layer, col, row, cols) then
+    return false
+  end
+  local idx = row * cols + col + 1
+  local v = math.max(0, math.min(255, math.floor(byteVal or 0)))
+  win._onTheFlyBaseByIdx = win._onTheFlyBaseByIdx or {}
+  win._onTheFlyBaseByIdx[idx] = v
+  win.nametableBytes = win.nametableBytes or {}
+  local display = win.nametableBytes[idx]
+  win.nametableBytes[idx] = v
+  recordSwap(win, idx)
+  win.nametableBytes[idx] = display
+  return true
+end
+
 -- Expand compact diff map into a pretty list of {col,row,val} swaps.
 local function buildTileSwapsList(win)
   local swaps = {}
@@ -1185,6 +1207,197 @@ function M.applyOnTheFlyReplacements(win, layer, tilesPool, opts)
   return applied
 end
 
+local function onTheFlyEntryAt(layer, col, row)
+  for _, entry in ipairs(layer and layer.onTheFlyReplacements or {}) do
+    if type(entry) == "table" and entry.col == col and entry.row == row then
+      return entry
+    end
+  end
+  return nil
+end
+
+local function realNametableByteAt(win, layer, col, row)
+  local cols = (win and win.cols) or 32
+  local idx = row * cols + col + 1
+  local entry = onTheFlyEntryAt(layer, col, row)
+  local base = win and win._onTheFlyBaseByIdx
+  if entry and type(base) == "table" and base[idx] ~= nil then
+    return idx, base[idx], entry
+  end
+  local bytes = win and win.nametableBytes
+  return idx, bytes and bytes[idx], entry
+end
+
+--- The canvas draws layer.items. applyOnTheFlyReplacements only refreshes cells that
+--- still have an overlay, so a vacated cell keeps the old pattern until we sync it
+--- from the byte now stored there.
+local function refreshCellVisual(win, layer, col, row, tilesPool)
+  if not (win and tilesPool and type(win.syncNametableVisualCell) == "function") then
+    return
+  end
+  if type(col) ~= "number" or type(row) ~= "number" then
+    return
+  end
+  local cols = win.cols or 32
+  local idx = row * cols + col + 1
+  local byteVal = win.nametableBytes and win.nametableBytes[idx]
+  if byteVal == nil then
+    return
+  end
+  local li = findLayerIndex(win, layer) or 1
+  win:syncNametableVisualCell(col, row, byteVal, tilesPool, li)
+end
+
+--- Snapshot of the replacement list plus the real (non-overlay) bytes at two cells.
+function M.captureOnTheFlySwapState(win, layer, c1, r1, c2, r2)
+  local i1, b1 = realNametableByteAt(win, layer, c1, r1)
+  local i2, b2 = realNametableByteAt(win, layer, c2, r2)
+  return {
+    list = TableUtils.deepcopy(M.normalizeOnTheFlyReplacements(layer and layer.onTheFlyReplacements)),
+    cells = {
+      [i1] = b1,
+      [i2] = b2,
+    },
+  }
+end
+
+--- Put a captured swap state back, then reapply overlays. Real bytes are recorded
+--- before the overlay covers them again.
+function M.restoreOnTheFlySwapState(win, layer, snap, tilesPool)
+  if not (win and layer and type(snap) == "table") then
+    return false
+  end
+  layer.onTheFlyReplacements = TableUtils.deepcopy(snap.list or {})
+  layer._onTheFlyReplacementByIdx = nil
+  win.nametableBytes = win.nametableBytes or {}
+  for idx, byte in pairs(snap.cells or {}) do
+    win.nametableBytes[idx] = byte
+    if type(win._onTheFlyBaseByIdx) == "table" then
+      win._onTheFlyBaseByIdx[idx] = nil
+    end
+    recordSwap(win, idx)
+  end
+  M.applyOnTheFlyReplacements(win, layer, tilesPool)
+  local cols = win.cols or 32
+  for idx, _ in pairs(snap.cells or {}) do
+    if type(idx) == "number" then
+      local z = idx - 1
+      refreshCellVisual(win, layer, z % cols, math.floor(z / cols), tilesPool)
+    end
+  end
+  return true
+end
+
+--- Move on-the-fly replacements onto new cells of this same layer.
+--- Only col/row change. tileIndex and the entry count stay put, and the base
+--- nametable bytes are not rewritten. A destination that already has a replacement
+--- which is not part of this move is rejected. Returns nil when a source is not
+--- an on-the-fly cell, false when the move is rejected, true when applied.
+function M.moveOnTheFlyEntries(win, layer, moves, tilesPool)
+  if not (win and layer and layer.kind == "tile") then
+    return nil
+  end
+  if layer._runtimePatternTableRefLayer == true then
+    return nil
+  end
+  if type(moves) ~= "table" or #moves == 0 then
+    return false
+  end
+
+  local cols = win.cols or 32
+  local rows = win.rows or 30
+  local function inside(col, row)
+    return type(col) == "number" and type(row) == "number"
+      and col >= 0 and col < cols and row >= 0 and row < rows
+  end
+
+  layer.onTheFlyReplacements = M.normalizeOnTheFlyReplacements(layer.onTheFlyReplacements)
+
+  local planned = {}
+  local movingKey = {}
+  for _, m in ipairs(moves) do
+    if type(m) ~= "table"
+      or type(m.srcCol) ~= "number" or type(m.srcRow) ~= "number"
+      or type(m.dstCol) ~= "number" or type(m.dstRow) ~= "number"
+    then
+      return false
+    end
+    local srcCol = math.floor(m.srcCol)
+    local srcRow = math.floor(m.srcRow)
+    local dstCol = math.floor(m.dstCol)
+    local dstRow = math.floor(m.dstRow)
+    if not (inside(srcCol, srcRow) and inside(dstCol, dstRow)) then
+      return false
+    end
+    local entry = onTheFlyEntryAt(layer, srcCol, srcRow)
+    if not entry then
+      return nil
+    end
+    local key = srcCol .. ":" .. srcRow
+    if movingKey[key] then
+      return false
+    end
+    movingKey[key] = entry
+    planned[#planned + 1] = {
+      entry = entry,
+      srcCol = srcCol,
+      srcRow = srcRow,
+      dstCol = dstCol,
+      dstRow = dstRow,
+    }
+  end
+
+  local destKey = {}
+  for _, p in ipairs(planned) do
+    local key = p.dstCol .. ":" .. p.dstRow
+    if destKey[key] then
+      return false
+    end
+    destKey[key] = true
+    if not (p.srcCol == p.dstCol and p.srcRow == p.dstRow) then
+      local occupant = onTheFlyEntryAt(layer, p.dstCol, p.dstRow)
+      if occupant and not movingKey[key] then
+        return false
+      end
+    end
+  end
+
+  local any = false
+  for _, p in ipairs(planned) do
+    if p.srcCol ~= p.dstCol or p.srcRow ~= p.dstRow then
+      any = true
+      p.entry.col = p.dstCol
+      p.entry.row = p.dstRow
+    end
+  end
+  if not any then
+    return false
+  end
+
+  layer._onTheFlyReplacementByIdx = nil
+  M.applyOnTheFlyReplacements(win, layer, tilesPool)
+  for _, p in ipairs(planned) do
+    refreshCellVisual(win, layer, p.srcCol, p.srcRow, tilesPool)
+    refreshCellVisual(win, layer, p.dstCol, p.dstRow, tilesPool)
+  end
+  return true
+end
+
+--- Move one on-the-fly replacement onto another cell of this same layer.
+function M.moveOnTheFlyCell(win, layer, c1, r1, c2, r2, tilesPool)
+  return M.moveOnTheFlyEntries(win, layer, {
+    { srcCol = c1, srcRow = r1, dstCol = c2, dstRow = r2 },
+  }, tilesPool)
+end
+
+--- List snapshot for undo. Real nametable bytes are unchanged by a move.
+function M.captureOnTheFlyListState(layer)
+  return {
+    list = TableUtils.deepcopy(M.normalizeOnTheFlyReplacements(layer and layer.onTheFlyReplacements)),
+    cells = {},
+  }
+end
+
 ----------------------------------------------------------------------
 -- Snapshot / serialization helpers
 ----------------------------------------------------------------------
@@ -1725,6 +1938,33 @@ local function rebuildTileSwapsFromOriginals(win)
       win._tileSwaps[i] = cur
     end
   end
+end
+
+--- Give peer windows of this nametable the same replacement list, and drop their
+--- stale overlay bases so the next refresh paints the new positions on the synced bytes.
+function M.copyOnTheFlyListToPeerNametables(sourceWin, sourceLayer)
+  if not (sourceWin and sourceLayer and sourceLayer.kind == "tile") then
+    return 0
+  end
+  local startAddr = sourceLayer.nametableStartAddr
+  local endAddr = sourceLayer.nametableEndAddr
+  if type(startAddr) ~= "number" or type(endAddr) ~= "number" then
+    return 0
+  end
+  local list = TableUtils.deepcopy(M.normalizeOnTheFlyReplacements(sourceLayer.onTheFlyReplacements))
+  local copied = 0
+  for _, peer in ipairs(collectPpuFrameWindows(sourceWin)) do
+    if peer ~= sourceWin then
+      local peerLayer = findPeerNametableLayer(peer, startAddr, endAddr)
+      if peerLayer then
+        peerLayer.onTheFlyReplacements = TableUtils.deepcopy(list)
+        peerLayer._onTheFlyReplacementByIdx = nil
+        peer._onTheFlyBaseByIdx = nil
+        copied = copied + 1
+      end
+    end
+  end
+  return copied
 end
 
 --- After sourceWin writes compressed nametable bytes to ROM, push the same

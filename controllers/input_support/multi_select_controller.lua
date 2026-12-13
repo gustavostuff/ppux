@@ -801,11 +801,6 @@ function M.buildTileDragGroup(win, layerIdx, anchorCol, anchorRow)
   if not WindowCaps.isNametableTileEditableLayer(win, layer) then return nil end
 
   local NametableTilesController = require("controllers.ppu.nametable_tiles_controller")
-  if WindowCaps.isPpuFrame(win)
-    and NametableTilesController.isOnTheFlyReplacementCell(layer, anchorCol, anchorRow, win.cols)
-  then
-    return nil
-  end
 
   if isChr8x16SelectionMode(win) then
     local pairs = M.getSelectedChr8x16Pairs(win, layerIdx, anchorCol, anchorRow)
@@ -948,7 +943,7 @@ function M.buildTileDragGroup(win, layerIdx, anchorCol, anchorRow)
     local item = getTileInteractionItem(win, cell.col, cell.row, layerIdx)
     local lockedOtf = WindowCaps.isPpuFrame(win)
       and NametableTilesController.isOnTheFlyReplacementCell(layer, cell.col, cell.row, cols)
-    if item ~= nil and not (removedCells and removedCells[idx]) and not lockedOtf then
+    if lockedOtf or (item ~= nil and not (removedCells and removedCells[idx])) then
       local offsetCol = cell.col - anchorCol
       local offsetRow = cell.row - anchorRow
       entries[#entries + 1] = {
@@ -1077,30 +1072,60 @@ function M.applyTileDragGroup(win, layerIdx, group, anchorCol, anchorRow, opts)
     local srcLayerTbl = srcWin.layers and srcWin.layers[srcLayer]
     local transparentByte = 0x00
     local placementBytes = {}
+    local NametableTilesController = require("controllers.ppu.nametable_tiles_controller")
+    local otfMoves = {}
+    local normalMoves = {}
 
     for _, entry in ipairs(group.entries) do
       local srcCol = entry.srcCol
       local srcRow = entry.srcRow
       local dstCol = anchorCol + (entry.offsetCol or 0)
       local dstRow = anchorRow + (entry.offsetRow or 0)
-      if type(srcCol) == "number" and type(srcRow) == "number"
-        and dstCol >= 0 and dstCol < cols and dstRow >= 0 and dstRow < rows
-      then
-        local NametableTilesController = require("controllers.ppu.nametable_tiles_controller")
-        local srcLocked = NametableTilesController.isOnTheFlyReplacementCell(srcLayerTbl, srcCol, srcRow, srcCols)
-        local dstLocked = NametableTilesController.isOnTheFlyReplacementCell(layer, dstCol, dstRow, cols)
-        if not srcLocked and not dstLocked then
+      if type(srcCol) == "number" and type(srcRow) == "number" then
+        if NametableTilesController.isOnTheFlyReplacementCell(srcLayerTbl, srcCol, srcRow, srcCols) then
+          otfMoves[#otfMoves + 1] = {
+            srcCol = srcCol,
+            srcRow = srcRow,
+            dstCol = dstCol,
+            dstRow = dstRow,
+          }
+        elseif dstCol >= 0 and dstCol < cols and dstRow >= 0 and dstRow < rows then
           local srcIdx = (srcRow * srcCols + srcCol) + 1
-          local srcByte = srcWin.nametableBytes[srcIdx] or 0
-          placementBytes[#placementBytes + 1] = {
+          normalMoves[#normalMoves + 1] = {
             col = dstCol,
             row = dstRow,
-            byte = srcByte,
+            byte = srcWin.nametableBytes[srcIdx] or 0,
             srcIdx = srcIdx,
             srcCol = srcCol,
             srcRow = srcRow,
           }
         end
+      end
+    end
+
+    if #otfMoves > 0 then
+      if copyMode or srcWin ~= win or srcLayer ~= layerIdx then
+        return nil
+      end
+      local moved = NametableTilesController.moveOnTheFlyEntries(win, layer, otfMoves, tilesPool)
+      if moved ~= true then
+        return nil
+      end
+      for _, m in ipairs(otfMoves) do
+        local idx = (m.dstRow * cols + m.dstCol) + 1
+        selectedSet[idx] = true
+        placed = placed + 1
+        if not firstCol then
+          firstCol, firstRow = m.dstCol, m.dstRow
+        end
+      end
+    end
+
+    for _, n in ipairs(normalMoves) do
+      -- A stationary on-the-fly tile still owns this cell. One that moved
+      -- away with the selection does not.
+      if not NametableTilesController.isOnTheFlyReplacementCell(layer, n.col, n.row, cols) then
+        placementBytes[#placementBytes + 1] = n
       end
     end
 
@@ -1118,16 +1143,26 @@ function M.applyTileDragGroup(win, layerIdx, group, anchorCol, anchorRow, opts)
 
     -- Avoid N x  full recompress + peer full-grid refresh: batch clears then writes; for two
     -- windows flush source after clears so peers pick up clears before destination writes.
-    if not copyMode then
+    local normalDestSet = {}
+    for _, p in ipairs(placementBytes) do
+      normalDestSet[(p.row * cols + p.col) + 1] = true
+    end
+
+    if #placementBytes > 0 and not copyMode then
       beginRomBatchIf(srcWin)
       for _, p in ipairs(placementBytes) do
         local skipClear = false
         if sameWin then
-          -- Same grid: do not clear a source cell that is also a drop target for another tile.
-          skipClear = destSet[p.srcIdx] == true
+          -- Same grid: do not clear a source cell that is also a drop target for another
+          -- normal tile. An on-the-fly overlay landing here does not keep the base byte.
+          skipClear = normalDestSet[p.srcIdx] == true
         end
         if not skipClear then
-          srcWin:setNametableByteAt(p.srcCol, p.srcRow, transparentByte, tilesPool, srcLayer)
+          if NametableTilesController.isOnTheFlyReplacementCell(srcLayerTbl, p.srcCol, p.srcRow, srcCols) then
+            NametableTilesController.setRealNametableByte(srcWin, srcLayerTbl, p.srcCol, p.srcRow, transparentByte)
+          else
+            srcWin:setNametableByteAt(p.srcCol, p.srcRow, transparentByte, tilesPool, srcLayer)
+          end
         end
       end
       if not sameWin then
@@ -1135,7 +1170,7 @@ function M.applyTileDragGroup(win, layerIdx, group, anchorCol, anchorRow, opts)
       end
     end
 
-    if copyMode or not sameWin then
+    if #placementBytes > 0 and (copyMode or not sameWin) then
       beginRomBatchIf(win)
     end
 
@@ -1149,7 +1184,9 @@ function M.applyTileDragGroup(win, layerIdx, group, anchorCol, anchorRow, opts)
       end
     end
 
-    endRomBatchIf(win)
+    if #placementBytes > 0 then
+      endRomBatchIf(win)
+    end
 
     if placed > 1 then
       layer.multiTileSelection = selectedSet

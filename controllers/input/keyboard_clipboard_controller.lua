@@ -1208,6 +1208,30 @@ function M.getActionAvailability(ctx, focus, action, opts)
     end
   end
 
+  if (action == "copy" or action == "cut")
+    and WindowCaps.isPpuFrame(focus)
+    and layer.kind == "tile"
+    and layer.attrMode ~= true
+  then
+    local NametableTilesController = require("controllers.ppu.nametable_tiles_controller")
+    local fallbackCol, fallbackRow = nil, nil
+    if focus.getSelected then
+      fallbackCol, fallbackRow = focus:getSelected()
+    end
+    local cells = MultiSelectController.getSelectedTileCells(focus, layerIndex, fallbackCol, fallbackRow)
+    for _, cell in ipairs(cells or {}) do
+      if NametableTilesController.isOnTheFlyReplacementCell(layer, cell.col, cell.row, focus.cols) then
+        return {
+          allowed = false,
+          reason = "On-the-fly replacement tiles can only be moved",
+          layerIndex = layerIndex,
+          layer = layer,
+          restricted = true,
+        }
+      end
+    end
+  end
+
   if action == "paste" then
     if usesSpriteOsImagePaste(focus, layer) then
       return { allowed = true, layerIndex = layerIndex, layer = layer, spriteOsImage = true }

@@ -629,14 +629,17 @@ local function invalidateTileLayerCanvasAfterPaletteUndo(win, li, ch)
 end
 
 local function applyTileDragEvent(event, direction)
-  if not (event and event.type == "tile_drag" and event.changes) then
+  if not (event and event.type == "tile_drag") then
+    return false
+  end
+  if not event.changes and event.mode ~= "on_the_fly" then
     return false
   end
 
   local batchedPpu = {}
   local batchedOrder = {}
   local applied = 0
-  for _, ch in ipairs(event.changes) do
+  for _, ch in ipairs(event.changes or {}) do
     local win = ch.win
     if win and not win._closed then
       local li = ch.layerIndex or (win.getActiveLayerIndex and win:getActiveLayerIndex()) or 1
@@ -710,6 +713,22 @@ local function applyTileDragEvent(event, direction)
         applied = applied + 1
       end
     end
+  end
+
+  if event.mode == "on_the_fly" then
+    local win = event.win
+    if not (win and not win._closed) then
+      return false
+    end
+    local li = event.layerIndex or (win.getActiveLayerIndex and win:getActiveLayerIndex()) or 1
+    local layer = win.layers and win.layers[li]
+    local snap = (direction == "undo") and event.before or event.after
+    if not (layer and snap) then
+      return applied > 0
+    end
+    local NametableTilesController = require("controllers.ppu.nametable_tiles_controller")
+    NametableTilesController.restoreOnTheFlySwapState(win, layer, snap, event.tilesPool)
+    return true
   end
 
   return applied > 0
@@ -1280,6 +1299,8 @@ local function describeTileDrag(event)
     return "Tile copy"
   elseif mode == "palette" then
     return "Tile palette"
+  elseif mode == "on_the_fly" then
+    return "On-the-fly tile move"
   end
   return "Tile move"
 end

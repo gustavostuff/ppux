@@ -251,7 +251,7 @@ local function recordsNametableByteDrag(win, layerIndex)
   return false
 end
 
-local function ppuNametableByteAt(win, col, row)
+local function ppuNametableByteAt(win, col, row, layerIndex)
   if not (win and win.nametableBytes) then
     return nil
   end
@@ -260,6 +260,16 @@ local function ppuNametableByteAt(win, col, row)
     return nil
   end
   local idx = row * cols + col + 1
+  local layer = layerIndex and win.layers and win.layers[layerIndex]
+  if layer then
+    local NametableTilesController = require("controllers.ppu.nametable_tiles_controller")
+    if NametableTilesController.isOnTheFlyReplacementCell(layer, col, row, cols) then
+      local base = win._onTheFlyBaseByIdx
+      if type(base) == "table" and base[idx] ~= nil then
+        return base[idx]
+      end
+    end
+  end
   return win.nametableBytes[idx]
 end
 
@@ -282,7 +292,7 @@ local function makeTileDragRecorder(undoRedo, mode)
 
     local before
     if recordsNametableByteDrag(win, layerIndex) then
-      before = ppuNametableByteAt(win, col, row)
+      before = ppuNametableByteAt(win, col, row, layerIndex)
       if before == nil then
         before = 0
       end
@@ -304,13 +314,19 @@ local function makeTileDragRecorder(undoRedo, mode)
     order[#order + 1] = rec
   end
 
+  local onTheFly = nil
+
+  local function attachOnTheFly(info)
+    onTheFly = info
+  end
+
   local function commit()
     local changes = {}
 
     for _, rec in ipairs(order) do
       local after
       if recordsNametableByteDrag(rec.win, rec.layerIndex) then
-        after = ppuNametableByteAt(rec.win, rec.col, rec.row)
+        after = ppuNametableByteAt(rec.win, rec.col, rec.row, rec.layerIndex)
         if after == nil then
           after = 0
         end
@@ -333,20 +349,28 @@ local function makeTileDragRecorder(undoRedo, mode)
       end
     end
 
-    if #changes > 0 then
+    if #changes > 0 or (onTheFly and onTheFly.before and onTheFly.after) then
       local gctx = rawget(_G, "ctx")
       local tilesPool = gctx and gctx.app and gctx.app.appEditState and gctx.app.appEditState.tilesPool
-      undoRedo:addDragEvent({
+      local event = {
         type = "tile_drag",
-        mode = mode or "move",
-        tilesPool = tilesPool,
-        changes = changes,
-      })
+        mode = onTheFly and "on_the_fly" or (mode or "move"),
+        tilesPool = (onTheFly and onTheFly.tilesPool) or tilesPool,
+        changes = (#changes > 0) and changes or nil,
+      }
+      if onTheFly then
+        event.win = onTheFly.win
+        event.layerIndex = onTheFly.layerIndex
+        event.before = onTheFly.before
+        event.after = onTheFly.after
+      end
+      undoRedo:addDragEvent(event)
     end
   end
 
   return {
     stageCell = stageCell,
+    attachOnTheFly = attachOnTheFly,
     commit = commit,
   }
 end
@@ -1477,8 +1501,29 @@ function M.handleTileDrop(env, x, y, wm)
       end
     end
 
+    local srcLayer = drag.srcLayer or dstLayer
+    local NametableTilesController = require("controllers.ppu.nametable_tiles_controller")
+    local srcLayerTbl = src.layers and src.layers[srcLayer]
+    local hasOnTheFly = false
+    if WindowCaps.isPpuFrame(src) then
+      for _, entry in ipairs(dropTileGroup.entries or {}) do
+        if NametableTilesController.isOnTheFlyReplacementCell(srcLayerTbl, entry.srcCol, entry.srcRow, src.cols) then
+          hasOnTheFly = true
+          break
+        end
+      end
+    end
+    if hasOnTheFly and (effectiveCopyMode or src ~= dst) then
+      StatusHelpers.setStatusFromEnv(env, "On-the-fly replacement tiles can only be moved onto a normal tile")
+      env.clearDragState(false)
+      return true
+    end
+    local otfBefore = nil
+    if hasOnTheFly then
+      otfBefore = NametableTilesController.captureOnTheFlyListState(srcLayerTbl)
+    end
+
     if recorder then
-      local srcLayer = drag.srcLayer or 1
       if not effectiveCopyMode then
         for _, entry in ipairs(dropTileGroup.entries or {}) do
           recorder.stageCell(src, srcLayer, entry.srcCol, entry.srcRow, entry.item)
@@ -1491,15 +1536,32 @@ function M.handleTileDrop(env, x, y, wm)
       end
     end
 
+    local tilesPool = app and app.appEditState and app.appEditState.tilesPool
     local applyResult = MultiSelectController.applyTileDragGroup(dst, dstLayer, dropTileGroup, anchorCol, anchorRow, {
       copyMode = effectiveCopyMode,
       srcWin = src,
-      srcLayer = drag.srcLayer,
-      tilesPool = app and app.appEditState and app.appEditState.tilesPool,
+      srcLayer = srcLayer,
+      tilesPool = tilesPool,
     })
-    if applyResult and applyResult.count and applyResult.count > 0 and dst.setSelected and applyResult.firstCol then
+    if not applyResult then
+      if hasOnTheFly then
+        StatusHelpers.setStatusFromEnv(env, "On-the-fly replacement tiles can only be moved onto a normal tile")
+      end
+      env.clearDragState(false)
+      return true
+    end
+    if applyResult.count and applyResult.count > 0 and dst.setSelected and applyResult.firstCol then
       wm:setFocus(dst)
       dst:setSelected(applyResult.firstCol, applyResult.firstRow, dstLayer)
+    end
+    if hasOnTheFly and otfBefore and recorder and recorder.attachOnTheFly then
+      recorder.attachOnTheFly({
+        win = src,
+        layerIndex = srcLayer,
+        tilesPool = tilesPool,
+        before = otfBefore,
+        after = NametableTilesController.captureOnTheFlyListState(srcLayerTbl),
+      })
     end
     if recorder then recorder.commit() end
     env.clearDragState(true)
@@ -1539,18 +1601,32 @@ function M.handleTileDrop(env, x, y, wm)
 
     -- Same-window PPU/sketch tile move should use the native swap path so we only
     -- recompress/write once (avoids transient intermediate budget states).
-    if not drag.copyMode and src == dst and (src.swapCells or src.swapNametableBytesAt) then
-      local srcLayerTbl = src.layers and src.layers[srcLayer]
-      local dstLayerTbl = dst.layers and dst.layers[dstLayer]
-      local NametableTilesController = require("controllers.ppu.nametable_tiles_controller")
-      if NametableTilesController.isOnTheFlyReplacementCell(srcLayerTbl, drag.srcCol, drag.srcRow, src.cols)
-        or NametableTilesController.isOnTheFlyReplacementCell(dstLayerTbl, col, row, dst.cols)
-      then
-        StatusHelpers.setStatusFromEnv(env, "On-the-fly replacement tiles cannot be moved")
+    local srcLayerTbl = src.layers and src.layers[srcLayer]
+    local dstLayerTbl = dst.layers and dst.layers[dstLayer]
+    local NametableTilesController = require("controllers.ppu.nametable_tiles_controller")
+    local srcOnTheFly = NametableTilesController.isOnTheFlyReplacementCell(srcLayerTbl, drag.srcCol, drag.srcRow, src.cols)
+    local dstOnTheFly = NametableTilesController.isOnTheFlyReplacementCell(dstLayerTbl, col, row, dst.cols)
+    if srcOnTheFly or dstOnTheFly then
+      if drag.copyMode or src ~= dst or not src.swapCells or not srcOnTheFly or dstOnTheFly then
+        StatusHelpers.setStatusFromEnv(env, "On-the-fly replacement tiles can only be moved onto a normal tile")
         env.clearDragState(false)
         return true
       end
+      local moved = src:swapCells(drag.srcCol, drag.srcRow, col, row)
+      if moved ~= true then
+        env.clearDragState(false)
+        return true
+      end
+      if env.markUnsaved then env.markUnsaved("tile_move") end
+      if dst.setSelected then
+        wm:setFocus(dst)
+        dst:setSelected(col, row, dstLayer)
+      end
+      env.clearDragState(true)
+      return true
+    end
 
+    if not drag.copyMode and src == dst and (src.swapCells or src.swapNametableBytesAt) then
       if recorder then
         recorder.stageCell(src, srcLayer, drag.srcCol, drag.srcRow)
         recorder.stageCell(dst, dstLayer, col, row)

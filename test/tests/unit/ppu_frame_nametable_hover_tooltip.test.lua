@@ -22,21 +22,35 @@ describe("PPU frame nametable hover tooltip", function()
     return win
   end
 
-  it("shows row, column, and tile index in decimal and hex", function()
+  it("shows row, column, pattern-table tile, and nametable cell index", function()
     local win = makeWin()
+    -- Pattern table slots are 0-based. CHR for slot 33 starts at tile 128, so the
+    -- tooltip must stay on the pattern-table index, not the CHR number 161.
+    win.layers[1].patternTable = {
+      ranges = {
+        { bank = 1, from = 128, to = 383 },
+      },
+    }
     local tip = win:getTooltipAt(10, 10)
     expect(tip).toBeTruthy()
-    expect(tip.text).toBe("Row 1, col 4, tile 33 (0x21)")
+    expect(tip.text).toBe("Row 1, col 4, tile 33 (0x21), cell 36 (0x24)")
     expect(tip.immediate).toBe(false)
   end)
 
-  it("uses an on-the-fly replacement as the tile index", function()
+  it("uses an on-the-fly replacement as the pattern-table index", function()
     local win = makeWin()
     win.layers[1].onTheFlyReplacements = {
       { col = 4, row = 1, tileIndex = 7 },
     }
     local tip = win:getTooltipAt(10, 10)
-    expect(tip.text).toBe("Row 1, col 4, tile 7 (0x07)")
+    expect(tip.text).toBe("Row 1, col 4, tile 7 (0x07), cell 36 (0x24)")
+  end)
+
+  it("numbers nametable cells from 0 through 959", function()
+    local win = makeWin()
+    expect(win:nametableCellIndexAt(0, 0)).toBe(0)
+    expect(win:nametableCellIndexAt(31, 29)).toBe(959)
+    expect(win:nametableCellIndexAt(4, 1)).toBe(36)
   end)
 
   it("stays quiet when the nametable is not the visible layer", function()

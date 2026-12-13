@@ -747,7 +747,7 @@ function PPUFrameWindow:set(col, row, item, layerIndex)
     return
   end
   if NametableTilesController.isOnTheFlyReplacementCell(L, col, row, self.cols) then
-    -- Locked: on-the-fly cells are display overrides, not drag/swap targets.
+    -- Paint, clear, and paste cannot add or remove an on-the-fly cell.
     return
   end
   
@@ -802,7 +802,29 @@ function PPUFrameWindow:swapCells(c1, r1, c2, r2)
   if NametableTilesController.isOnTheFlyReplacementCell(L, c1, r1, self.cols)
     or NametableTilesController.isOnTheFlyReplacementCell(L, c2, r2, self.cols)
   then
-    return
+    local tilesPool = getCurrentTilesPool()
+    local before = NametableTilesController.captureOnTheFlySwapState(self, L, c1, r1, c2, r2)
+    local moved = NametableTilesController.moveOnTheFlyCell(self, L, c1, r1, c2, r2, tilesPool)
+    if moved ~= true then
+      return false
+    end
+    local after = NametableTilesController.captureOnTheFlySwapState(self, L, c1, r1, c2, r2)
+    self:invalidateNametableLayerCanvas(Lidx, c1, r1)
+    self:invalidateNametableLayerCanvas(Lidx, c2, r2)
+    local gctx = rawget(_G, "ctx")
+    local undoRedo = gctx and gctx.app and gctx.app.undoRedo
+    if undoRedo and undoRedo.addDragEvent then
+      undoRedo:addDragEvent({
+        type = "tile_drag",
+        mode = "on_the_fly",
+        win = self,
+        layerIndex = Lidx,
+        tilesPool = tilesPool,
+        before = before,
+        after = after,
+      })
+    end
+    return true
   end
   
   local a = self:get(c1, r1, Lidx)
@@ -1570,7 +1592,23 @@ local function nametableHoverLayer(self)
   return layer, idx
 end
 
---- Pattern-table tile index at a nametable cell. On-the-fly replacements win over the stored byte.
+--- Zero-based cell index in this nametable layer. A 32×30 layer is 0..959.
+function PPUFrameWindow:nametableCellIndexAt(col, row)
+  if type(col) ~= "number" or type(row) ~= "number" then
+    return nil
+  end
+  col = math.floor(col)
+  row = math.floor(row)
+  local cols = self.cols or 0
+  local rows = self.rows or 0
+  if cols <= 0 or col < 0 or row < 0 or col >= cols or row >= rows then
+    return nil
+  end
+  return row * cols + col
+end
+
+--- Zero-based index into the linked pattern table (nametable byte / on-the-fly slot).
+--- On-the-fly replacements win over the stored byte. This is not a CHR tile number.
 function PPUFrameWindow:nametableTileIndexAt(col, row, layer)
   if type(col) ~= "number" or type(row) ~= "number" then
     return nil
@@ -1606,12 +1644,21 @@ function PPUFrameWindow:nametableTileIndexAt(col, row, layer)
   return byteVal % 256
 end
 
-function PPUFrameWindow:formatNametableCellTooltip(col, row, tileIndex)
+function PPUFrameWindow:formatNametableCellTooltip(col, row, tileIndex, cellIndex)
   tileIndex = math.floor(tonumber(tileIndex) or -1)
-  if tileIndex < 0 then
+  cellIndex = math.floor(tonumber(cellIndex) or -1)
+  if tileIndex < 0 or cellIndex < 0 then
     return nil
   end
-  return string.format("Row %d, col %d, tile %d (0x%02X)", row, col, tileIndex, tileIndex % 256)
+  return string.format(
+    "Row %d, col %d, tile %d (0x%02X), cell %d (0x%02X)",
+    row,
+    col,
+    tileIndex,
+    tileIndex % 256,
+    cellIndex,
+    cellIndex
+  )
 end
 
 function PPUFrameWindow:getTooltipAt(px, py)
@@ -1633,10 +1680,11 @@ function PPUFrameWindow:getTooltipAt(px, py)
     return nil
   end
   local tileIndex = self:nametableTileIndexAt(col, row, layer)
-  if tileIndex == nil then
+  local cellIndex = self:nametableCellIndexAt(col, row)
+  if tileIndex == nil or cellIndex == nil then
     return nil
   end
-  local text = self:formatNametableCellTooltip(col, row, tileIndex)
+  local text = self:formatNametableCellTooltip(col, row, tileIndex, cellIndex)
   if type(text) ~= "string" or text == "" then
     return nil
   end
@@ -1649,6 +1697,7 @@ function PPUFrameWindow:getTooltipAt(px, py)
       tostring(col),
       tostring(row),
       tostring(tileIndex),
+      tostring(cellIndex),
     }, "|"),
   }
 end

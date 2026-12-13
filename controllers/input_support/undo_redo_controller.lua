@@ -220,7 +220,7 @@ function UndoRedoController:addDragEvent(event)
   if event.type ~= "tile_drag" and event.type ~= "sprite_drag" then return false end
   local pushed = self:_pushEvent(event)
   if pushed then
-    if event.type == "tile_drag" and (event.mode == nil or event.mode == "move" or event.mode == "palette") then
+    if event.type == "tile_drag" and (event.mode == nil or event.mode == "move" or event.mode == "palette" or event.mode == "on_the_fly") then
       self:_notifyUnsaved("tile_move")
     elseif event.type == "sprite_drag"
       and (
