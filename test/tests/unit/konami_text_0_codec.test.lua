@@ -50,6 +50,12 @@ describe("konami_text_0.lua", function()
     }, "\n"))
   end)
 
+  it("keeps an empty last line", function()
+    local encoded = KonamiText.encode("A\n")
+    expect(encoded).toEqual({ 0x12, KonamiText.NEWLINE, KonamiText.TERMINATOR })
+    expect(KonamiText.decode(encoded)).toBe("A\n")
+  end)
+
   it("treats $FE as a new line and $FF as the end of the block", function()
     local text, err = KonamiText.decode({ 0x12, 0xFE, 0x13, 0xFF, 0x14 })
     expect(err).toBe(nil)

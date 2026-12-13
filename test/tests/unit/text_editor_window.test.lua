@@ -178,6 +178,7 @@ describe("text_editor_window.lua", function()
     wm:add(win)
     win.textMaxBytes = 90
     win.textRomAddress = 0x012B80
+    win.relocateTo = 0x013026
 
     local snapshot = LayoutIO.snapshotLayout(wm, nil, 1)
     local entry = snapshot.windows[1]
@@ -191,6 +192,7 @@ describe("text_editor_window.lua", function()
     expect(entry.lineHeight).toBe(1)
     expect(entry.textMaxBytes).toBe(90)
     expect(entry.textRomAddress).toBe(0x012B80)
+    expect(entry.relocateTo).toBe(0x013026)
     expect(entry.textBytes.kind).toBe("byte_blob")
     expect(entry.layers).toBe(nil)
 
@@ -210,6 +212,7 @@ describe("text_editor_window.lua", function()
     expect(restored.lineHeight).toBe(1)
     expect(restored.textMaxBytes).toBe(90)
     expect(restored.textRomAddress).toBe(0x012B80)
+    expect(restored.relocateTo).toBe(0x013026)
     expect(restored:charAt(0, 0)).toBe("2")
     expect(restored:charAt(13, 2)).toBe("G")
     expect(restored:charAt(14, 2)).toBe("A")

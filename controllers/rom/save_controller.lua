@@ -163,6 +163,15 @@ local function rangesOverlap(startA, finishA, startB, finishB)
   return startA < finishB and startB < finishA
 end
 
+--- Where the stream is written. textRomAddress is the original slot; relocateTo is an
+--- empty hole used when that slot is too short. textMaxBytes is still the cap.
+local function textWriteStart(win)
+  if type(win.relocateTo) == "number" then
+    return math.floor(win.relocateTo)
+  end
+  return math.floor(win.textRomAddress)
+end
+
 --- Write each text editor's stream at its file offset. Bytes after the $FF stay as they are.
 --- A stream longer than its cap, or two reserved ranges that overlap, aborts the save.
 local function applyTextEditsToROM(app, romAfterPal)
@@ -202,7 +211,7 @@ local function applyTextEditsToROM(app, romAfterPal)
         return nil, msg
       end
 
-      local startAddr = math.floor(win.textRomAddress)
+      local startAddr = textWriteStart(win)
       local finish = textSpanFinish(startAddr, #bytes, maxBytes)
       if startAddr < 0 or finish > #rom then
         local msg = string.format("Text save error (%s): text address is outside the ROM", title)

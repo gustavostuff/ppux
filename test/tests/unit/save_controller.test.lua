@@ -633,6 +633,48 @@ describe("save_controller.lua", function()
     expect(app.statusText).toBe("Text save error (Text: Red Falcon): reserved bytes overlap Text: Meteorite")
   end)
 
+  it("writes a relocated text stream at relocateTo and leaves the original slot", function()
+    local state = makeChrRomState(string.rep("\0", 64))
+    local rom = state.romRaw
+    rom = rom:sub(1, 20) .. string.rep(string.char(0xAA), 8) .. rom:sub(29)
+    rom = rom:sub(1, 40) .. string.rep(string.char(0xFF), 8) .. rom:sub(49)
+    state.romRaw = rom
+
+    NametableTilesController.writeBackToROM = function(_, _, current)
+      return current, nil
+    end
+    SpriteController.applyDisplacementsToROMForWindows = function(_, current)
+      return current, nil
+    end
+
+    local saved
+    RomSave.saveEditedROM = function(_, romBytes)
+      saved = romBytes
+      return true, "/tmp/saved.nes"
+    end
+
+    local app = makeApp(state, {
+      textEditors = {
+        {
+          kind = "text_editor",
+          title = "Text: Meteorite",
+          textRomAddress = 20,
+          relocateTo = 40,
+          textMaxBytes = 8,
+          textBytes = { 0x12, 0x13, 0xFF },
+        },
+      },
+    })
+    local ok = SaveController.saveEdited(app)
+
+    expect(ok).toBeTruthy()
+    expect(string.byte(saved, 21)).toBe(0xAA)
+    expect(string.byte(saved, 41)).toBe(0x12)
+    expect(string.byte(saved, 42)).toBe(0x13)
+    expect(string.byte(saved, 43)).toBe(0xFF)
+    expect(string.byte(saved, 44)).toBe(0xFF)
+  end)
+
   it("returns false and preserves romRaw when final ROM write fails", function()
     local state = makeChrRomState()
     local originalRom = state.romRaw

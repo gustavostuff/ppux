@@ -658,6 +658,7 @@ function M.createTextEditorWindow(w)
     lineHeight = w.lineHeight,
     textMaxBytes = w.textMaxBytes,
     textRomAddress = w.textRomAddress,
+    relocateTo = w.relocateTo,
     visibleCols = w.visibleCols,
     visibleRows = w.visibleRows,
     linkedPatternTableWindowId = w.linkedPatternTableWindowId,

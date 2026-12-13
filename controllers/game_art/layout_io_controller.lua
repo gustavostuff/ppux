@@ -867,6 +867,10 @@ function M.snapshotLayout(wm, bankWindow, currentBank, appOpt, opts)
       if textRomAddress >= 0 then
         entry.textRomAddress = textRomAddress
       end
+      local relocateTo = math.floor(tonumber(w.relocateTo) or -1)
+      if relocateTo >= 0 then
+        entry.relocateTo = relocateTo
+      end
       if type(w.textBytes) == "table" and #w.textBytes > 0 then
         local blob, blobErr = M.encodeByteBlob(w.textBytes, #w.textBytes)
         if blob then

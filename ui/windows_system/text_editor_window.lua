@@ -180,6 +180,9 @@ function TextEditorWindow.new(x, y, zoom, data)
   self.lineHeight = clampLineHeight(data.lineHeight)
   self.textMaxBytes = clampMaxBytes(data.textMaxBytes)
   self.textRomAddress = clampRomAddress(data.textRomAddress)
+  -- Original slot stays textRomAddress. relocateTo is the write address when
+  -- the stream needs a longer hole than that slot.
+  self.relocateTo = clampRomAddress(data.relocateTo)
   self._textLines = { {} }
   self._gridBytes = buildGridBytes({}, self.textX, self.textY, self.lineHeight)
   self.textBytes = {}

@@ -419,6 +419,8 @@ Use **New Window > PPU Frame** and the toolbar/right-click menus to edit nametab
 
 When a compressed nametable may grow past its original ROM range, set **`relocateTo`** on the nametable layer so PPUX writes the stream to a new file offset, then patch the game's read pointer with `romPatches`. The app toolbar **Relocation pointer calculator** turns a `relocateTo` file offset into the little-endian `lo` / `hi` bytes for that patch. You still need to find the original table pointers in the ROM yourself.
 
+Text windows use the same field. `textRomAddress` stays the original slot, `relocateTo` is where the stream is written when that slot is too short, and `textMaxBytes` is still the cap, including the `$FF`. The game keeps reading the old pointer until you patch it.
+
 In other words: if there is empty space that can hold the nametable (with room to spare), you can move the stream there and retarget the game to read it. This is advanced and may be clearer in a video tutorial.
 
 If relocation is not really an option, then use `noOverflowSupported = true` for the layer. This tells PPUX that the compressed stream should stay within its original ROM range. Some games leave safe free space after a stream, some don't.

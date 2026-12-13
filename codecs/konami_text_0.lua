@@ -148,13 +148,11 @@ local function emit_line(bytes, line)
 end
 
 --- Write one text block. Letters may be lower case; the font is upper case only.
---- A newline in `text` becomes $FE. The block always ends with $FF.
+--- A newline in `text` becomes $FE, including a trailing newline (an empty last line).
+--- The block always ends with $FF.
 function M.encode(text)
   if type(text) ~= "string" then
     return nil, "text must be a string"
-  end
-  if text:sub(-1) == "\n" then
-    text = text:sub(1, -2)
   end
 
   local bytes = {}
