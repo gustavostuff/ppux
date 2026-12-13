@@ -1544,6 +1544,115 @@ function PPUFrameWindow:printTotalCompressedBytesAsHex()
   print(s)
 end
 
+--- Nametable layer whose cells can show a hover tooltip, or nil when that layer is not on screen.
+local function nametableHoverLayer(self)
+  if self.patternLayerSoloMode == true then
+    return nil
+  end
+  if self.drawOnlyActiveLayer == true then
+    local li = (self.getActiveLayerIndex and self:getActiveLayerIndex()) or self.activeLayer or 1
+    local active = self.layers and self.layers[li]
+    if not (active and isNametableLayer(active) and active.attrMode ~= true) then
+      return nil
+    end
+    if self.isLayerVisibleInMode and not self:isLayerVisibleInMode(li) then
+      return nil
+    end
+    return active, li
+  end
+  local layer, idx = getNametableLayer(self)
+  if not (layer and isNametableLayer(layer) and layer.attrMode ~= true) then
+    return nil
+  end
+  if self.isLayerVisibleInMode and not self:isLayerVisibleInMode(idx) then
+    return nil
+  end
+  return layer, idx
+end
+
+--- Pattern-table tile index at a nametable cell. On-the-fly replacements win over the stored byte.
+function PPUFrameWindow:nametableTileIndexAt(col, row, layer)
+  if type(col) ~= "number" or type(row) ~= "number" then
+    return nil
+  end
+  col = math.floor(col)
+  row = math.floor(row)
+  local cols = self.cols or 0
+  local rows = self.rows or 0
+  if col < 0 or row < 0 or col >= cols or row >= rows then
+    return nil
+  end
+  layer = layer or select(1, nametableHoverLayer(self))
+  local onFly = layer and NametableTilesController.onTheFlyLogicalIndexAt(layer, col, row, cols)
+  if type(onFly) == "number" then
+    return math.floor(onFly)
+  end
+  local bytes = self.nametableBytes
+  if type(bytes) ~= "table" then
+    return nil
+  end
+  local idx = lin(cols, col, row)
+  if idx < 1 or idx > #bytes then
+    return nil
+  end
+  local byteVal = tonumber(bytes[idx])
+  if type(byteVal) ~= "number" then
+    return nil
+  end
+  byteVal = math.floor(byteVal)
+  if byteVal < 0 then
+    return nil
+  end
+  return byteVal % 256
+end
+
+function PPUFrameWindow:formatNametableCellTooltip(col, row, tileIndex)
+  tileIndex = math.floor(tonumber(tileIndex) or -1)
+  if tileIndex < 0 then
+    return nil
+  end
+  return string.format("Row %d, col %d, tile %d (0x%02X)", row, col, tileIndex, tileIndex % 256)
+end
+
+function PPUFrameWindow:getTooltipAt(px, py)
+  if self._closed or self._minimized or self._collapsed then
+    return nil
+  end
+  if self.isInContentArea and not self:isInContentArea(px, py) then
+    return nil
+  end
+  if not self.toGridCoords then
+    return nil
+  end
+  local ok, col, row = self:toGridCoords(px, py)
+  if not ok then
+    return nil
+  end
+  local layer = select(1, nametableHoverLayer(self))
+  if not layer then
+    return nil
+  end
+  local tileIndex = self:nametableTileIndexAt(col, row, layer)
+  if tileIndex == nil then
+    return nil
+  end
+  local text = self:formatNametableCellTooltip(col, row, tileIndex)
+  if type(text) ~= "string" or text == "" then
+    return nil
+  end
+  return {
+    text = text,
+    immediate = false,
+    key = table.concat({
+      "nt_hover",
+      tostring(self._id or self.title or ""),
+      tostring(col),
+      tostring(row),
+      tostring(tileIndex),
+    }, "|"),
+  }
+end
+
 function PPUFrameWindow:getHoveredPatternRangeHighlight(layer)
   return getHoveredPatternRangeHighlight(self, layer)
 end
