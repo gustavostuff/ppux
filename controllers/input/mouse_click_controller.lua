@@ -970,7 +970,9 @@ local function handleEditModeClick(env, button, x, y, win, wm)
 
   if win.isPalette then return true end
 
-  if WindowCaps.isTextEditor(win) then
+  local editLayerIdx = (win.getActiveLayerIndex and win:getActiveLayerIndex()) or win.activeLayer or 1
+  local editLayer = win.layers and win.layers[editLayerIdx]
+  if editLayer and editLayer.kind == "text" then
     ctx.setPainting(false)
     return true
   end
@@ -1150,6 +1152,24 @@ local function handleTileHitSelection(env, ctx, win, wm, tileLayerIdx, col, row,
   return true
 end
 
+--- Select a glyph so keys 1-4 can recolor its nametable attribute. Glyphs do not move.
+local function handleTextGlyphClick(env, ctx, win, tileLayerIdx, x, y)
+  local setTileClick = env.setTileClick
+  setTileClick({ active = false })
+  local ok, col, row = win:toGridCoords(x, y)
+  if not ok or not (win.textCellCovered and win:textCellCovered(col, row)) then
+    MultiSelectController.clearTileMultiSelection(win, tileLayerIdx)
+    win:clearSelected(tileLayerIdx)
+    clearSpriteSelection(env, win)
+    return true
+  end
+  local item = win:get(col, row, tileLayerIdx)
+  win:setSelected(col, row, tileLayerIdx)
+  showSelectedTileLabel(ctx, win, col, row, item)
+  setTilePickStatus(ctx, win, col, row, item, tileLayerIdx)
+  return true
+end
+
 local function handleTileSelection(env, button, x, y, win, wm)
   local ctx = env.ctx
   local utils = env.utils or {}
@@ -1165,13 +1185,13 @@ local function handleTileSelection(env, button, x, y, win, wm)
 
   wm:setFocus(win)
 
-  if WindowCaps.isTextEditor(win) then
-    return true
-  end
-
   local activeIdx = win:getActiveLayerIndex()
   local tileLayerIdx = activeIdx
   local layerAtActive = win.layers and win.layers[activeIdx]
+
+  if layerAtActive and layerAtActive.kind == "text" then
+    return handleTextGlyphClick(env, ctx, win, tileLayerIdx, x, y)
+  end
 
   if layerAtActive and layerAtActive.kind == "sprite" then
     if WindowCaps.isPpuFrame(win) then

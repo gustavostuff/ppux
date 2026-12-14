@@ -13,6 +13,7 @@ local Shared = require("controllers.app.core_controller_shared")
 local PpuRange = require("controllers.app.ppu_frame_range_helpers")
 local TileInvalidationIndex = require("controllers.app.tile_invalidation_index")
 local NametableHelpers = require("ui.windows_system.ppu_frame_nametable_helpers")
+local TextLayer = require("controllers.ppu.text_layer")
 local installNametableCanvas = require("ui.windows_system.ppu_frame_nametable_canvas")
 
 local lin = NametableHelpers.lin
@@ -1369,6 +1370,13 @@ function PPUFrameWindow:getNormalInteractiveLayerIndices()
     end
   end
   for i, layer in ipairs(self.layers or {}) do
+    if layer and layer.kind == "text" then
+      if not select(1, PatternLayerGate.isLayerInteractionLocked(self, i)) then
+        out[#out + 1] = i
+      end
+    end
+  end
+  for i, layer in ipairs(self.layers or {}) do
     if layer and layer.kind == "sprite" then
       if not select(1, PatternLayerGate.isLayerInteractionLocked(self, i)) then
         out[#out + 1] = i
@@ -1376,6 +1384,123 @@ function PPUFrameWindow:getNormalInteractiveLayerIndices()
     end
   end
   return out
+end
+
+--- The text layer being edited. The active layer wins when it is text, so a
+--- second text layer keeps its own lines. Otherwise the first text layer.
+function PPUFrameWindow:getTextLayer()
+  local active = (self.getActiveLayerIndex and self:getActiveLayerIndex()) or self.activeLayer
+  if type(active) == "number" then
+    local layer = self.layers and self.layers[active]
+    if layer and layer.kind == "text" then
+      return layer, active
+    end
+  end
+  for i, layer in ipairs(self.layers or {}) do
+    if layer and layer.kind == "text" then
+      return layer, i
+    end
+  end
+  return nil, nil
+end
+
+function PPUFrameWindow:getTextLines()
+  local layer = self:getTextLayer()
+  if not layer then
+    return { "" }
+  end
+  return TextLayer.getTextLines(layer)
+end
+
+function PPUFrameWindow:setTextLines(lines)
+  local layer = self:getTextLayer()
+  if not layer then
+    return false, "no text layer"
+  end
+  local ok, err = TextLayer.setTextLines(layer, lines, self.cols, self.rows)
+  if ok then
+    self:syncTextLayerPeers()
+  end
+  return ok, err
+end
+
+--- Other frames that read the same ROM stream show the same bytes.
+function PPUFrameWindow:syncTextLayerPeers()
+  local layer = self:getTextLayer()
+  local addr = layer and layer.textRomAddress
+  if type(addr) ~= "number" then
+    return
+  end
+  local wm = self._wm
+  if not (wm and wm.getWindows) then
+    return
+  end
+  local ctx = rawget(_G, "ctx")
+  local app = ctx and ctx.app or nil
+  for _, peer in ipairs(wm:getWindows() or {}) do
+    if peer ~= self and peer._closed ~= true and peer.layers then
+      for i, peerLayer in ipairs(peer.layers) do
+        if peerLayer and peerLayer.kind == "text" and peerLayer.textRomAddress == addr then
+          TextLayer.setBytes(peerLayer, layer.textBytes, peer.cols, peer.rows)
+          if peer.syncTextLayerTiles then
+            peer:syncTextLayerTiles(app, i)
+          end
+        end
+      end
+    end
+  end
+end
+
+function PPUFrameWindow:byteAt(col, row)
+  local layer = self:getTextLayer()
+  if not layer then
+    return nil
+  end
+  return TextLayer.byteAt(layer, col, row, self.cols, self.rows)
+end
+
+function PPUFrameWindow:charAt(col, row)
+  local layer = self:getTextLayer()
+  if not layer then
+    return nil
+  end
+  return TextLayer.charAt(layer, col, row, self.cols, self.rows)
+end
+
+function PPUFrameWindow:textCellCovered(col, row)
+  local layer = self:getTextLayer()
+  if not layer then
+    return false
+  end
+  return TextLayer.covers(layer, col, row, self.cols)
+end
+
+--- Nametable attribute slot (1..4) at this cell. Text glyphs use the same number.
+function PPUFrameWindow:nametablePaletteNumberAt(col, row)
+  local nt = select(1, getNametableLayer(self))
+  local cols = self.cols or 32
+  local idx = (tonumber(row) or 0) * cols + (tonumber(col) or 0)
+  local paletteNum = nt and nt.paletteNumbers and nt.paletteNumbers[idx]
+  if paletteNum == nil then
+    paletteNum = decodePaletteNumberFromAttributes(self, col, row)
+  end
+  return paletteNum
+end
+
+function PPUFrameWindow:syncTextLayerTiles(app, layerIndex)
+  local nt = select(1, getNametableLayer(self))
+  if type(layerIndex) == "number" then
+    local layer = self.layers and self.layers[layerIndex]
+    if layer and layer.kind == "text" then
+      TextLayer.syncTiles(self, layer, layerIndex, nt, app)
+    end
+    return
+  end
+  for i, layer in ipairs(self.layers or {}) do
+    if layer and layer.kind == "text" then
+      TextLayer.syncTiles(self, layer, i, nt, app)
+    end
+  end
 end
 
 function PPUFrameWindow:getAllowedLayerIndicesForNavigation()

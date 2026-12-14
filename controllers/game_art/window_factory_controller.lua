@@ -8,7 +8,7 @@ local RomPaletteWindow = require("ui.windows_system.rom_palette_window")
 local PPUFrameWindow = require("ui.windows_system.ppu_frame_window")
 local SketchCanvasWindow = require("ui.windows_system.sketch_canvas_window")
 local PatternTableWindow = require("ui.windows_system.pattern_table_window")
-local TextEditorWindow = require("ui.windows_system.text_editor_window")
+local TextLayer = require("controllers.ppu.text_layer")
 
 local SpriteController = require("controllers.sprite.sprite_controller")
 local NametableTilesController = require("controllers.ppu.nametable_tiles_controller")
@@ -506,7 +506,9 @@ local function addPpuSpriteOverlayLayers(win, w, ensureTiles)
   win.layers = win.layers or {}
 
   for li, Lsrc in ipairs(w.layers or {}) do
-    if Lsrc.kind == "sprite" then
+    if Lsrc.kind == "text" then
+      table.insert(win.layers, TextLayer.layerFromSpec(Lsrc, win.cols, win.rows))
+    elseif Lsrc.kind == "sprite" then
       local spriteLayer = {
         items = {},
         opacity = 1.0,
@@ -586,6 +588,25 @@ function M.createPPUFrameWindow(w, tilesPool, ensureTiles, romRaw)
   win.kind = "ppu_frame"
 
   local ntRuntimeLayer = win.layers and win.layers[1]
+  if ntRuntimeLayer and ntLayer then
+    ntRuntimeLayer.kind = "tile"
+    ntRuntimeLayer.nametableStartAddr = nametableStart
+    ntRuntimeLayer.nametableEndAddr = nametableEnd
+    if ntLayer.relocateTo ~= nil then
+      ntRuntimeLayer.relocateTo = ntLayer.relocateTo
+    end
+    if ntLayer.codec ~= nil then
+      ntRuntimeLayer.codec = ntLayer.codec
+    end
+    if ntLayer.noOverflowSupported ~= nil then
+      ntRuntimeLayer.noOverflowSupported = ntLayer.noOverflowSupported == true
+    end
+    if linkedPatternTableWindowId then
+      ntRuntimeLayer.linkedPatternTableWindowId = ntLayer.linkedPatternTableWindowId
+    elseif type(ntLayer.patternTable) == "table" then
+      ntRuntimeLayer.patternTable = TableUtils.deepcopy(ntLayer.patternTable)
+    end
+  end
   if ntRuntimeLayer then
     local hydrateStartedAt = LoveCompat.getTime()
     if deferNametableHydrate then
@@ -652,31 +673,6 @@ function M.createPPUFrameWindow(w, tilesPool, ensureTiles, romRaw)
     win:removePatternReferenceLayers()
   end
   win.activeLayer = w.activeLayer or 1
-  return win
-end
-
-function M.createTextEditorWindow(w)
-  local bytes = {}
-  if w.codec == nil or w.codec == TextEditorWindow.CODEC then
-    bytes = TextEditorWindow.bytesFromSpec(w.textBytes)
-  end
-  local win = TextEditorWindow.new(w.x, w.y, layoutZoomOrDefault(w.zoom, 1), {
-    title = w.title,
-    cellW = layoutCellDim(w.cellW, 8),
-    cellH = layoutCellDim(w.cellH, 8),
-    textBytes = bytes,
-    textX = w.textX,
-    textY = w.textY,
-    lineHeight = w.lineHeight,
-    textMaxBytes = w.textMaxBytes,
-    textRomAddress = w.textRomAddress,
-    relocateTo = w.relocateTo,
-    visibleCols = w.visibleCols,
-    visibleRows = w.visibleRows,
-    linkedPatternTableWindowId = w.linkedPatternTableWindowId,
-  })
-  win._id = w.id
-  win.codec = TextEditorWindow.CODEC
   return win
 end
 
@@ -776,7 +772,7 @@ local function applyLayerMetadataFromLayout(win, layoutLayers)
 
   for li, Lsrc in ipairs(layoutLayers or {}) do
     local Ldst = win.layers[li]
-    if Ldst then
+    if Ldst and not (Lsrc.kind and Ldst.kind and Lsrc.kind ~= Ldst.kind) then
       if Lsrc.originX ~= nil then Ldst.originX = Lsrc.originX end
       if Lsrc.originY ~= nil then Ldst.originY = Lsrc.originY end
       if Lsrc.mode ~= nil and Ldst.mode == nil then Ldst.mode = Lsrc.mode end

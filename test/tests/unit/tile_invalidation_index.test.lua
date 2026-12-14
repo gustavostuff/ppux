@@ -92,38 +92,20 @@ describe("tile_invalidation_index.lua", function()
     })
   end)
 
-  it("indexes text editor cells that show a shared CHR tile", function()
-    local layer = {
-      kind = "tile",
+  it("does not treat PPU text-layer glyphs as nametable canvas cells", function()
+    local nametable = { kind = "tile", items = {} }
+    local text = {
+      kind = "text",
       items = {
         [1] = { index = 0x31, _bankIndex = 16 },
-        [33] = { index = 0x31, _bankIndex = 16 },
       },
     }
-    local calls = {}
-    local win = {
-      kind = "text_editor",
-      cols = 32,
-      layers = { layer },
-      invalidateTileLayerCanvas = function(_, li, col, row)
-        calls[#calls + 1] = { li = li, col = col, row = row }
-      end,
-    }
+    local win, calls = makeRecordingPpuFrame({ layers = { nametable, text } })
     local wm = makeWm({ win })
     local index = TileInvalidationIndex.rebuild(wm)
 
-    expect(TileInvalidationIndex.invalidateTileLayerFromIndex(index, 16, 0x31)).toBeTruthy()
-    expect(normalizeCalls({
-      { scope = "tileLayer", li = calls[1].li, col = calls[1].col, row = calls[1].row },
-      { scope = "tileLayer", li = calls[2].li, col = calls[2].col, row = calls[2].row },
-    })).toEqual({
-      { scope = "tileLayer", li = 1, col = 0, row = 0, full = nil },
-      { scope = "tileLayer", li = 1, col = 0, row = 1, full = nil },
-    })
-
-    clearCalls(calls)
-    expect(TileInvalidationIndex.scanInvalidateTileLayer(wm, 16, 0x31)).toBeTruthy()
-    expect(#calls).toBe(2)
+    expect(TileInvalidationIndex.invalidateNametableFromIndex(index, 16, 0x31)).toBeFalsy()
+    expect(#calls).toBe(0)
   end)
 
   it("indexes static art tile-layer cells", function()

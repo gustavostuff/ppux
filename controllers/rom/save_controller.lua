@@ -2,6 +2,7 @@
 -- Saving ROM: nametables, sprites, palettes, Konami text streams, CHR banks.
 
 local NametableTilesController = require("controllers.ppu.nametable_tiles_controller")
+local TextLayer                = require("controllers.ppu.text_layer")
 local SpriteController         = require("controllers.sprite.sprite_controller")
 local ChrBackingController     = require("controllers.rom.chr_backing_controller")
 local RomSave               = require("romsave")
@@ -163,20 +164,48 @@ local function rangesOverlap(startA, finishA, startB, finishB)
   return startA < finishB and startB < finishA
 end
 
---- Where the stream is written. textRomAddress is the original slot; relocateTo is an
---- empty hole used when that slot is too short. textMaxBytes is still the cap.
-local function textWriteStart(win)
-  if type(win.relocateTo) == "number" then
-    return math.floor(win.relocateTo)
+local function sameBytes(a, b)
+  if type(a) ~= "table" or type(b) ~= "table" or #a ~= #b then
+    return false
   end
-  return math.floor(win.textRomAddress)
+  for i = 1, #a do
+    if a[i] ~= b[i] then
+      return false
+    end
+  end
+  return true
 end
 
---- Write each text editor's stream at its file offset. Bytes after the $FF stay as they are.
+--- Where the stream is written. textRomAddress is the original slot; relocateTo is an
+--- empty hole used when that slot is too short. textMaxBytes is still the cap.
+local function textWriteStart(layer)
+  if type(layer.relocateTo) == "number" then
+    return math.floor(layer.relocateTo)
+  end
+  return math.floor(layer.textRomAddress)
+end
+
+local function collectTextLayers(app)
+  local out = {}
+  local windows = app.wm:getWindowsOfKind("ppu_frame") or {}
+  for _, win in ipairs(windows) do
+    if win and win._closed ~= true then
+      for _, layer in ipairs(win.layers or {}) do
+        if layer and layer.kind == "text" and type(layer.textRomAddress) == "number" then
+          out[#out + 1] = { win = win, layer = layer }
+        end
+      end
+    end
+  end
+  return out
+end
+
+--- Write each PPU frame text layer at its file offset. Bytes after the $FF stay as they are.
 --- A stream longer than its cap, or two reserved ranges that overlap, aborts the save.
+--- Two frames that reserve the same range and carry the same bytes are one stream.
 local function applyTextEditsToROM(app, romAfterPal)
-  local windows = app.wm:getWindowsOfKind("text_editor") or {}
-  if #windows == 0 then
+  local entries = collectTextLayers(app)
+  if #entries == 0 then
     return romAfterPal, nil
   end
 
@@ -184,52 +213,61 @@ local function applyTextEditsToROM(app, romAfterPal)
   local rom = romAfterPal
   local spans = {}
   local writeCount = 0
+  local originWrites = {}
+  local strideWrites = {}
 
-  for _, win in ipairs(windows) do
-    if win and win._closed ~= true and type(win.textRomAddress) == "number" then
-      local title = tostring(win.title or win._id or "text")
-      local bytes = win.textBytes
-      if type(bytes) ~= "table" or #bytes == 0 then
-        local msg = string.format("Text save error (%s): text stream is empty", title)
-        app:setStatus(msg)
-        return nil, msg
-      end
-      local maxBytes = win.textMaxBytes
-      if type(maxBytes) == "number" and #bytes > maxBytes then
+  for _, entry in ipairs(entries) do
+    local win = entry.win
+    local layer = entry.layer
+    local title = tostring(win.title or win._id or "text")
+    local bytes = layer.textBytes
+    if type(bytes) ~= "table" or #bytes == 0 then
+      local msg = string.format("Text save error (%s): text stream is empty", title)
+      app:setStatus(msg)
+      return nil, msg
+    end
+    local maxBytes = layer.textMaxBytes
+    if type(maxBytes) == "number" and #bytes > maxBytes then
+      local msg = string.format(
+        "Text save error (%s): %d bytes exceeds the %d byte limit",
+        title,
+        #bytes,
+        maxBytes
+      )
+      app:setStatus(msg)
+      return nil, msg
+    end
+    if bytes[#bytes] ~= 0xFF then
+      local msg = string.format("Text save error (%s): text stream is missing the $FF terminator", title)
+      app:setStatus(msg)
+      return nil, msg
+    end
+
+    local startAddr = textWriteStart(layer)
+    local finish = textSpanFinish(startAddr, #bytes, maxBytes)
+    if startAddr < 0 or finish > #rom then
+      local msg = string.format("Text save error (%s): text address is outside the ROM", title)
+      app:setStatus(msg)
+      return nil, msg
+    end
+    local shared = false
+    for _, span in ipairs(spans) do
+      if rangesOverlap(startAddr, finish, span.startAddr, span.finish) then
+        if startAddr == span.startAddr and finish == span.finish and sameBytes(bytes, span.bytes) then
+          shared = true
+          break
+        end
         local msg = string.format(
-          "Text save error (%s): %d bytes exceeds the %d byte limit",
+          "Text save error (%s): reserved bytes overlap %s",
           title,
-          #bytes,
-          maxBytes
+          span.title
         )
         app:setStatus(msg)
         return nil, msg
       end
-      if bytes[#bytes] ~= 0xFF then
-        local msg = string.format("Text save error (%s): text stream is missing the $FF terminator", title)
-        app:setStatus(msg)
-        return nil, msg
-      end
-
-      local startAddr = textWriteStart(win)
-      local finish = textSpanFinish(startAddr, #bytes, maxBytes)
-      if startAddr < 0 or finish > #rom then
-        local msg = string.format("Text save error (%s): text address is outside the ROM", title)
-        app:setStatus(msg)
-        return nil, msg
-      end
-      for _, span in ipairs(spans) do
-        if rangesOverlap(startAddr, finish, span.startAddr, span.finish) then
-          local msg = string.format(
-            "Text save error (%s): reserved bytes overlap %s",
-            title,
-            span.title
-          )
-          app:setStatus(msg)
-          return nil, msg
-        end
-      end
-      spans[#spans + 1] = { startAddr = startAddr, finish = finish, title = title }
+    end
+    if not shared then
+      spans[#spans + 1] = { startAddr = startAddr, finish = finish, title = title, bytes = bytes }
 
       local updated, err = chr.writeBytesStartingAt(rom, startAddr, bytes)
       if not updated then
@@ -240,6 +278,94 @@ local function applyTextEditsToROM(app, romAfterPal)
       rom = updated
       writeCount = writeCount + 1
     end
+
+    local loAddr = layer.textOriginLoRomAddress
+    local hiAddr = layer.textOriginHiRomAddress
+    if type(loAddr) == "number" and type(hiAddr) == "number" then
+      loAddr = math.floor(loAddr)
+      hiAddr = math.floor(hiAddr)
+      local lo, hi = TextLayer.originBytes(layer.textX, layer.textY)
+      local prev = originWrites[loAddr]
+      if prev and (prev.hiAddr ~= hiAddr or prev.lo ~= lo or prev.hi ~= hi) then
+        local msg = string.format(
+          "Text save error (%s): text origin disagrees with %s",
+          title,
+          prev.title
+        )
+        app:setStatus(msg)
+        return nil, msg
+      end
+      if not prev then
+        originWrites[loAddr] = { hiAddr = hiAddr, lo = lo, hi = hi, title = title }
+      end
+    end
+
+    local strideAddr = layer.textLineStrideRomAddress
+    if type(strideAddr) == "number" then
+      strideAddr = math.floor(strideAddr)
+      local stride = TextLayer.lineStrideByte(layer.lineHeight)
+      if stride > 255 then
+        local msg = string.format(
+          "Text save error (%s): line height %d does not fit in one byte",
+          title,
+          math.floor(tonumber(layer.lineHeight) or 1)
+        )
+        app:setStatus(msg)
+        return nil, msg
+      end
+      local prevStride = strideWrites[strideAddr]
+      if prevStride and prevStride.stride ~= stride then
+        local msg = string.format(
+          "Text save error (%s): line height disagrees with %s",
+          title,
+          prevStride.title
+        )
+        app:setStatus(msg)
+        return nil, msg
+      end
+      if not prevStride then
+        strideWrites[strideAddr] = { stride = stride, title = title }
+      end
+    end
+  end
+
+  for loAddr, origin in pairs(originWrites) do
+    if loAddr < 0 or origin.hiAddr < 0 or loAddr >= #rom or origin.hiAddr >= #rom then
+      local msg = string.format("Text save error (%s): text origin address is outside the ROM", origin.title)
+      app:setStatus(msg)
+      return nil, msg
+    end
+    local updated, err = chr.writeBytesStartingAt(rom, loAddr, { origin.lo })
+    if not updated then
+      local msg = string.format("Text save error (%s): %s", origin.title, tostring(err))
+      app:setStatus(msg)
+      return nil, msg
+    end
+    rom = updated
+    updated, err = chr.writeBytesStartingAt(rom, origin.hiAddr, { origin.hi })
+    if not updated then
+      local msg = string.format("Text save error (%s): %s", origin.title, tostring(err))
+      app:setStatus(msg)
+      return nil, msg
+    end
+    rom = updated
+    writeCount = writeCount + 1
+  end
+
+  for strideAddr, strideWrite in pairs(strideWrites) do
+    if strideAddr < 0 or strideAddr >= #rom then
+      local msg = string.format("Text save error (%s): line height address is outside the ROM", strideWrite.title)
+      app:setStatus(msg)
+      return nil, msg
+    end
+    local updated, err = chr.writeBytesStartingAt(rom, strideAddr, { strideWrite.stride })
+    if not updated then
+      local msg = string.format("Text save error (%s): %s", strideWrite.title, tostring(err))
+      app:setStatus(msg)
+      return nil, msg
+    end
+    rom = updated
+    writeCount = writeCount + 1
   end
 
   if writeCount > 0 then

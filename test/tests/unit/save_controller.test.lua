@@ -27,7 +27,6 @@ describe("save_controller.lua", function()
     opts = opts or {}
     local ppuFrames = opts.ppuFrames or {}
     local romPalettes = opts.romPalettes or {}
-    local textEditors = opts.textEditors or {}
     local allWindows = opts.allWindows or ppuFrames
 
     return {
@@ -39,9 +38,6 @@ describe("save_controller.lua", function()
           end
           if kind == "rom_palette" then
             return romPalettes
-          end
-          if kind == "text_editor" then
-            return textEditors
           end
           return {}
         end,
@@ -546,13 +542,18 @@ describe("save_controller.lua", function()
     end
 
     local app = makeApp(state, {
-      textEditors = {
+      ppuFrames = {
         {
-          kind = "text_editor",
+          kind = "ppu_frame",
           title = "Text: Meteorite",
-          textRomAddress = 20,
-          textMaxBytes = 8,
-          textBytes = { 0x12, 0x13, 0xFF },
+          layers = {
+            {
+              kind = "text",
+              textRomAddress = 20,
+              textMaxBytes = 8,
+              textBytes = { 0x12, 0x13, 0xFF },
+            },
+          },
         },
       },
     })
@@ -580,12 +581,18 @@ describe("save_controller.lua", function()
     end
 
     local app = makeApp(state, {
-      textEditors = {
+      ppuFrames = {
         {
+          kind = "ppu_frame",
           title = "Text: Meteorite",
-          textRomAddress = 20,
-          textMaxBytes = 3,
-          textBytes = { 0x12, 0x13, 0x14, 0xFF },
+          layers = {
+            {
+              kind = "text",
+              textRomAddress = 20,
+              textMaxBytes = 3,
+              textBytes = { 0x12, 0x13, 0x14, 0xFF },
+            },
+          },
         },
       },
     })
@@ -611,18 +618,30 @@ describe("save_controller.lua", function()
     end
 
     local app = makeApp(state, {
-      textEditors = {
+      ppuFrames = {
         {
+          kind = "ppu_frame",
           title = "Text: Meteorite",
-          textRomAddress = 20,
-          textMaxBytes = 10,
-          textBytes = { 0x12, 0xFF },
+          layers = {
+            {
+              kind = "text",
+              textRomAddress = 20,
+              textMaxBytes = 10,
+              textBytes = { 0x12, 0xFF },
+            },
+          },
         },
         {
+          kind = "ppu_frame",
           title = "Text: Red Falcon",
-          textRomAddress = 28,
-          textMaxBytes = 4,
-          textBytes = { 0x13, 0xFF },
+          layers = {
+            {
+              kind = "text",
+              textRomAddress = 28,
+              textMaxBytes = 4,
+              textBytes = { 0x13, 0xFF },
+            },
+          },
         },
       },
     })
@@ -631,6 +650,163 @@ describe("save_controller.lua", function()
     expect(ok).toBeFalsy()
     expect(wrote).toBe(false)
     expect(app.statusText).toBe("Text save error (Text: Red Falcon): reserved bytes overlap Text: Meteorite")
+  end)
+
+  it("writes one stream when two frames reserve the same bytes", function()
+    local state = makeChrRomState(string.rep("\0", 64))
+    local rom = state.romRaw
+    rom = rom:sub(1, 20) .. string.rep(string.char(0xAA), 8) .. rom:sub(29)
+    state.romRaw = rom
+
+    NametableTilesController.writeBackToROM = function(_, _, current)
+      return current, nil
+    end
+    SpriteController.applyDisplacementsToROMForWindows = function(_, current)
+      return current, nil
+    end
+
+    local saved
+    RomSave.saveEditedROM = function(_, romBytes)
+      saved = romBytes
+      return true, "/tmp/saved.nes"
+    end
+
+    local bytes = { 0x04, 0x05, 0xFF }
+    local app = makeApp(state, {
+      ppuFrames = {
+        {
+          kind = "ppu_frame",
+          title = "Cutscene 1 - Lana",
+          layers = {
+            {
+              kind = "text",
+              textRomAddress = 20,
+              textMaxBytes = 8,
+              textBytes = bytes,
+            },
+          },
+        },
+        {
+          kind = "ppu_frame",
+          title = "Cutscene 1 - Bella",
+          layers = {
+            {
+              kind = "text",
+              textRomAddress = 20,
+              textMaxBytes = 8,
+              textBytes = { 0x04, 0x05, 0xFF },
+            },
+          },
+        },
+      },
+    })
+    local ok = SaveController.saveEdited(app)
+
+    expect(ok).toBeTruthy()
+    expect(string.byte(saved, 21)).toBe(0x04)
+    expect(string.byte(saved, 22)).toBe(0x05)
+    expect(string.byte(saved, 23)).toBe(0xFF)
+    expect(string.byte(saved, 24)).toBe(0xAA)
+  end)
+
+  it("writes the text cursor from textX and textY", function()
+    local state = makeChrRomState(string.rep("\0", 64))
+    local rom = state.romRaw
+    rom = rom:sub(1, 4) .. string.char(0xCF) .. rom:sub(6, 8) .. string.char(0x20) .. rom:sub(10)
+    rom = rom:sub(1, 20) .. string.rep(string.char(0xAA), 8) .. rom:sub(29)
+    state.romRaw = rom
+
+    NametableTilesController.writeBackToROM = function(_, _, current)
+      return current, nil
+    end
+    SpriteController.applyDisplacementsToROMForWindows = function(_, current)
+      return current, nil
+    end
+
+    local saved
+    RomSave.saveEditedROM = function(_, romBytes)
+      saved = romBytes
+      return true, "/tmp/saved.nes"
+    end
+
+    local function textFrame(title)
+      return {
+        kind = "ppu_frame",
+        title = title,
+        layers = {
+          {
+            kind = "text",
+            textX = 16,
+            textY = 6,
+            textRomAddress = 20,
+            textMaxBytes = 8,
+            textOriginLoRomAddress = 4,
+            textOriginHiRomAddress = 8,
+            textBytes = { 0x04, 0x05, 0xFF },
+          },
+        },
+      }
+    end
+
+    local app = makeApp(state, {
+      ppuFrames = {
+        textFrame("Cutscene 1 - Lana"),
+        textFrame("Cutscene 1 - Bella"),
+      },
+    })
+    local ok = SaveController.saveEdited(app)
+
+    expect(ok).toBeTruthy()
+    expect(string.byte(saved, 5)).toBe(0xD0)
+    expect(string.byte(saved, 9)).toBe(0x20)
+    expect(string.byte(saved, 21)).toBe(0x04)
+    expect(string.byte(saved, 23)).toBe(0xFF)
+    expect(string.byte(saved, 24)).toBe(0xAA)
+  end)
+
+  it("writes row 18 column 12 and a one-row line step", function()
+    local state = makeChrRomState(string.rep("\0", 64))
+    NametableTilesController.writeBackToROM = function(_, _, current)
+      return current, nil
+    end
+    SpriteController.applyDisplacementsToROMForWindows = function(_, current)
+      return current, nil
+    end
+
+    local saved
+    RomSave.saveEditedROM = function(_, romBytes)
+      saved = romBytes
+      return true, "/tmp/saved.nes"
+    end
+
+    local app = makeApp(state, {
+      ppuFrames = {
+        {
+          kind = "ppu_frame",
+          title = "Cutscene 1 - Lana",
+          layers = {
+            {
+              kind = "text",
+              textX = 12,
+              textY = 18,
+              lineHeight = 1,
+              textRomAddress = 20,
+              textMaxBytes = 8,
+              textOriginLoRomAddress = 4,
+              textOriginHiRomAddress = 8,
+              textLineStrideRomAddress = 12,
+              textBytes = { 0x04, 0xFF },
+            },
+          },
+        },
+      },
+    })
+    local ok = SaveController.saveEdited(app)
+
+    expect(ok).toBeTruthy()
+    expect(string.byte(saved, 5)).toBe(0x4C)
+    expect(string.byte(saved, 9)).toBe(0x22)
+    expect(string.byte(saved, 13)).toBe(0x20)
   end)
 
   it("writes a relocated text stream at relocateTo and leaves the original slot", function()
@@ -654,14 +830,19 @@ describe("save_controller.lua", function()
     end
 
     local app = makeApp(state, {
-      textEditors = {
+      ppuFrames = {
         {
-          kind = "text_editor",
+          kind = "ppu_frame",
           title = "Text: Meteorite",
-          textRomAddress = 20,
-          relocateTo = 40,
-          textMaxBytes = 8,
-          textBytes = { 0x12, 0x13, 0xFF },
+          layers = {
+            {
+              kind = "text",
+              textRomAddress = 20,
+              relocateTo = 40,
+              textMaxBytes = 8,
+              textBytes = { 0x12, 0x13, 0xFF },
+            },
+          },
         },
       },
     })

@@ -848,40 +848,6 @@ function M.snapshotLayout(wm, bankWindow, currentBank, appOpt, opts)
           items = {},
         }
       end
-    elseif entry.kind == "text_editor" then
-      entry.codec = "konami_text_0"
-      entry.activeLayer = 1
-      local textLayer = w.layers and w.layers[1]
-      local linkedId = textLayer and textLayer.linkedPatternTableWindowId
-      if type(linkedId) == "string" and linkedId ~= "" then
-        entry.linkedPatternTableWindowId = linkedId
-      end
-      entry.textX = math.floor(tonumber(w.textX) or 0)
-      entry.textY = math.floor(tonumber(w.textY) or 0)
-      entry.lineHeight = math.max(1, math.floor(tonumber(w.lineHeight) or 1))
-      local textMaxBytes = math.floor(tonumber(w.textMaxBytes) or 0)
-      if textMaxBytes > 0 then
-        entry.textMaxBytes = textMaxBytes
-      end
-      local textRomAddress = math.floor(tonumber(w.textRomAddress) or -1)
-      if textRomAddress >= 0 then
-        entry.textRomAddress = textRomAddress
-      end
-      local relocateTo = math.floor(tonumber(w.relocateTo) or -1)
-      if relocateTo >= 0 then
-        entry.relocateTo = relocateTo
-      end
-      if type(w.textBytes) == "table" and #w.textBytes > 0 then
-        local blob, blobErr = M.encodeByteBlob(w.textBytes, #w.textBytes)
-        if blob then
-          entry.textBytes = blob
-        else
-          DebugController.log("warning", "LAYOUT", "textBytes blob encode failed: %s", tostring(blobErr))
-          entry.textBytes = TableUtils.deepcopy(w.textBytes)
-        end
-      else
-        entry.textBytes = {}
-      end
     else
       entry.activeLayer = w.activeLayer or 1
       entry.layers = {}
@@ -894,7 +860,20 @@ function M.snapshotLayout(wm, bankWindow, currentBank, appOpt, opts)
           end
           local kind = L.kind or (L.spriteLayer and "sprite") or "tile"
 
-          if kind == "sprite" then
+          if kind == "text" then
+            local TextLayer = require("controllers.ppu.text_layer")
+            local snap = TextLayer.snapshot(L, function(bytes, count)
+              local blob, blobErr = M.encodeByteBlob(bytes, count)
+              if not blob then
+                DebugController.log("warning", "LAYOUT", "textBytes blob encode failed: %s", tostring(blobErr))
+              end
+              return blob
+            end)
+            if snap then
+              table.insert(entry.layers, snap)
+            end
+
+          elseif kind == "sprite" then
             if SpriteController and SpriteController.snapshotSpriteLayer then
               local snap = SpriteController.snapshotSpriteLayer(L, {
                 includeEditorBases = opts.includeEditorBases == true,

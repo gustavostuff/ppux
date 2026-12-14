@@ -116,10 +116,6 @@ function M.isCrtLens(win)
   return win and win.kind == "crt_lens"
 end
 
-function M.isTextEditor(win)
-  return win and win.kind == "text_editor"
-end
-
 --- Windows that can supply CRT viz references: editable/layout canvases (not palettes or CHR/ROM banks).
 function M.isCrtVizLayoutWindow(win)
   if not win or win._closed or win._minimized or win._groupHidden == true then
@@ -132,9 +128,6 @@ function M.isCrtVizLayoutWindow(win)
     return false
   end
   if M.isChrLike(win) then
-    return false
-  end
-  if M.isTextEditor(win) then
     return false
   end
   return true

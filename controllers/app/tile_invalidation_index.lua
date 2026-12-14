@@ -116,7 +116,6 @@ end
 local function windowIndexesTileLayerCanvas(win)
   return WindowCaps.isStaticOrAnimationArt(win)
     or WindowCaps.isPatternTable(win)
-    or WindowCaps.isTextEditor(win)
 end
 
 local function addUniqueFallback(list, win, li)
@@ -208,7 +207,7 @@ function M.rebuild(wm)
       if win.kind == "ppu_frame" and win.invalidateNametableLayerCanvas then
         local cols = win.cols or 32
         for li, layer in ipairs(win.layers) do
-          if layer and layer.kind ~= "sprite" and layer.items then
+          if layer and layer.kind ~= "sprite" and layer.kind ~= "text" and layer.items then
             indexLayerItems(index, win, li, layer, cols, "nametableCells")
             indexPatternFallbacks(index, win, li, layer, "nametableFallbacks")
           end

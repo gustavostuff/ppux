@@ -112,9 +112,6 @@ function M.buildWindowsFromLayout(layout, opts)
     oam_animation = function(w)
       return GameArtWindowFactoryController.createOamAnimationWindow(w, tilesPool, ensureTiles)
     end,
-    text_editor = function(w)
-      return GameArtWindowFactoryController.createTextEditorWindow(w)
-    end,
   }
 
   local windowsById = {}
@@ -134,6 +131,14 @@ function M.buildWindowsFromLayout(layout, opts)
 
   for i, w in ipairs(specs) do
     local kind = w.kind or "normal"
+    if kind == "text_editor" then
+      DebugController.log(
+        "warning",
+        "LOAD",
+        "Text window '%s' was skipped. Text is stored as a layer on its PPU frame.",
+        tostring(w.title or w.id or "")
+      )
+    end
     local builder = builders[kind]
     local buildStartedAt = LoveCompat.getTime()
     local win = builder and builder(w) or nil

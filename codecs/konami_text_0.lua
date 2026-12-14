@@ -82,6 +82,24 @@ function M.char_for(byte)
   return DECODE[byte]
 end
 
+--- One stream command, for laying glyphs on a nametable.
+--- "end" stops. "glyph" is one tile, then the cursor moves right.
+--- "break" ends the line. $FE covers no cell, so `tile` is nil.
+--- Returns kind, tile, nextIndex.
+function M.read_command(bytes, index)
+  local byte = math.floor(tonumber(bytes[index]) or -1)
+  if byte == M.TERMINATOR then
+    return "end"
+  end
+  if byte == M.NEWLINE then
+    return "break", nil, index + 1
+  end
+  if byte < 0 then
+    byte = 0
+  end
+  return "glyph", byte % 256, index + 1
+end
+
 function M.byte_for(char)
   if type(char) ~= "string" or #char ~= 1 then
     return nil

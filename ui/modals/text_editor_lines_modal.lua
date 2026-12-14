@@ -1,5 +1,6 @@
--- One text field per line. Typing updates the text window preview and does not write the ROM.
--- The number of lines stays as loaded. A stream longer than the window's byte cap is refused.
+-- One text field per line. Typing updates the PPU frame text layer and does not write the ROM.
+-- The field count is the layer's textLineCount when that is set, otherwise the lines in the stream.
+-- A stream longer than the layer's byte cap is refused.
 
 local Button = require("ui.button")
 local Panel = require("ui.panel")

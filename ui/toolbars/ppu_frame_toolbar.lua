@@ -28,6 +28,21 @@ end
 
 --- Add/Remove sprite uses the first sprite layer. Drawing and layer switching
 --- include every sprite layer on the frame.
+local function frameHasTextLayer(window)
+  if window and window.getTextLayer then
+    return window:getTextLayer() ~= nil
+  end
+  if not (window and window.layers) then
+    return false
+  end
+  for _, layer in ipairs(window.layers) do
+    if layer and layer.kind == "text" then
+      return true
+    end
+  end
+  return false
+end
+
 local function getFirstSpriteLayer(window)
   if not (window and window.layers) then return nil, nil end
   for i, layer in ipairs(window.layers) do
@@ -100,6 +115,10 @@ function PPUFrameToolbar.new(window, ctx, windowController)
     self:_onConfigureRange()
   end, "Set start and end addresses for nametable")
 
+  self.editTextButton = self:addButton(images.icons.actions.edit, function()
+    self:_onEditText()
+  end, "Edit text lines")
+
   self.addSpriteButton = self:addButton(images.icons.actions.icon_add_sprite, function()
     self:_onAddSprite()
   end, "Add a sprite on sprite layer")
@@ -109,6 +128,7 @@ function PPUFrameToolbar.new(window, ctx, windowController)
   end, "Toggle origin guides")
 
   self:updateRangeButton()
+  self:updateEditTextButton()
   self:updateSpriteButton()
   self:updateOriginButtons()
   
@@ -156,6 +176,17 @@ function PPUFrameToolbar:_onConfigureRange()
   local app = self.ctx and self.ctx.app or nil
   if app and app.showPpuFrameRangeModal then
     app:showPpuFrameRangeModal(self.window)
+  end
+end
+
+function PPUFrameToolbar:_onEditText()
+  local win = self.window
+  if not win then
+    return
+  end
+  local app = self.ctx and self.ctx.app or nil
+  if app and app.showTextEditorLinesModal then
+    app:showTextEditorLinesModal(win)
   end
 end
 
@@ -439,8 +470,20 @@ end
 -- Empty updateIcons method
 function PPUFrameToolbar:updateIcons()
   self:updateRangeButton()
+  self:updateEditTextButton()
   self:updateSpriteButton()
   self:updateOriginButtons()
+end
+
+function PPUFrameToolbar:updateEditTextButton()
+  if not self.editTextButton then
+    return
+  end
+  local hasText = frameHasTextLayer(self.window)
+  self.editTextButton.icon = images.icons.actions.edit or self.editTextButton.icon
+  self.editTextButton.hidden = not hasText
+  self.editTextButton.enabled = hasText
+  self.editTextButton.tooltip = "Edit text lines"
 end
 
 function PPUFrameToolbar:updateRangeButton()

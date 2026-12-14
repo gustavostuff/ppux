@@ -287,6 +287,96 @@ function M.handleTileRotation(ctx, utils, key, focus)
   return false
 end
 
+--- Keys 1-4 on a text layer write the nametable attribute at that cell.
+--- The glyph is drawn with that same slot, as if the byte had been placed in the nametable.
+local function assignTextLayerPalette(ctx, w, textLayer, paletteNum, appCoreRef)
+  local ntLayer, ntIndex = nil, nil
+  for i, layer in ipairs(w.layers or {}) do
+    if layer and layer.kind == "tile" and layer._runtimePatternTableRefLayer ~= true then
+      ntLayer = layer
+      ntIndex = i
+      break
+    end
+  end
+  if not (ntLayer and ntIndex) then
+    return false
+  end
+
+  local cols = w.cols or 32
+  local cells = {}
+  if type(textLayer.multiTileSelection) == "table" then
+    for idx, on in pairs(textLayer.multiTileSelection) do
+      if on then
+        local zeroBased = idx - 1
+        cells[#cells + 1] = {
+          col = zeroBased % cols,
+          row = math.floor(zeroBased / cols),
+        }
+      end
+    end
+  end
+  if #cells == 0 and w.getSelected then
+    local col, row = w:getSelected()
+    if type(col) == "number" and type(row) == "number" then
+      cells[1] = { col = col, row = row }
+    end
+  end
+
+  local coveredCells = {}
+  for _, cell in ipairs(cells) do
+    local covered = true
+    if w.textCellCovered then
+      covered = w:textCellCovered(cell.col, cell.row) == true
+    end
+    if covered then
+      coveredCells[#coveredCells + 1] = cell
+    end
+  end
+  if #coveredCells == 0 then
+    return false
+  end
+
+  local NametableTilesController = require("controllers.ppu.nametable_tiles_controller")
+  local beforeState = nil
+  if appCoreRef.snapshotPpuFrameUndoState then
+    beforeState = appCoreRef:snapshotPpuFrameUndoState(w, ntIndex)
+  end
+
+  local useBatch = type(w.beginNametableRomBatch) == "function" and type(w.endNametableRomBatch) == "function"
+  if useBatch then
+    w:beginNametableRomBatch()
+  end
+
+  local updated = 0
+  for _, cell in ipairs(coveredCells) do
+    if NametableTilesController.setPaletteNumberForTile(w, ntLayer, cell.col, cell.row, paletteNum) then
+      updated = updated + 1
+    end
+  end
+
+  if useBatch then
+    w:endNametableRomBatch()
+    if updated > 0 then
+      NametableTilesController.syncPpuFrameLayerAfterPaletteBatch(w, ntLayer, ntIndex)
+    end
+  end
+
+  if updated <= 0 then
+    return false
+  end
+
+  if beforeState and appCoreRef.pushPpuFrameNametableUndoIfChanged and appCoreRef.snapshotPpuFrameUndoState then
+    local afterState = appCoreRef:snapshotPpuFrameUndoState(w, ntIndex)
+    appCoreRef:pushPpuFrameNametableUndoIfChanged(w, ntIndex, beforeState, afterState)
+  end
+  if updated > 1 then
+    StatusHelpers.setStatus(ctx, string.format("Tile palettes set to %d", paletteNum))
+  else
+    StatusHelpers.setStatus(ctx, string.format("Tile palette set to %d", paletteNum))
+  end
+  return true
+end
+
 function M.handlePaletteNumberAssignment(ctx, key, focus, appCoreRef)
   appCoreRef = appCoreRef or {}
   local appEditState = appCoreRef.appEditState
@@ -409,6 +499,10 @@ function M.handlePaletteNumberAssignment(ctx, key, focus, appCoreRef)
       return true
     end
     return false
+  end
+
+  if layer.kind == "text" and WindowCaps.isPpuFrame(w) then
+    return assignTextLayerPalette(ctx, w, layer, paletteNum, appCoreRef)
   end
 
   if layer.kind ~= "tile" and not WindowCaps.isNametableTileEditableLayer(w, layer) then

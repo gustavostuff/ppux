@@ -369,21 +369,37 @@ local function drawTileStackItem(app, w, layer, item, col, row, x, y, idx, li, i
   love.graphics.setColor(colors.white)
 
   if not isPalWindow then
-    local overridePalNum = nil
-    if layer and layer.paletteNumbers then
-      overridePalNum = layer.paletteNumbers[idx]
-    end
-
     local layerOpacityOverride = (layer and layer.opacity ~= nil) and layer.opacity or nil
+    -- Text glyphs sit on the nametable, so they take that cell's attribute slot
+    -- and the nametable layer's palette (ROM link or the active generic palette).
+    if layer and layer.kind == "text" and WindowCaps.isPpuFrame(w) then
+      local palNum = (w.nametablePaletteNumberAt and w:nametablePaletteNumberAt(col, row)) or 1
+      local ntLayer = select(1, NametableHelpers.getNametableLayer(w))
+      local paletteLayer = NametableHelpers.getPaletteLayerForRender(w, ntLayer) or ntLayer or layer
+      local romRaw = app and app.appEditState and app.appEditState.romRaw
+      local codes = ShaderPaletteController.nametableSubpaletteCodes(paletteLayer, palNum, romRaw)
+      ShaderPaletteController.applyShader(
+        li == w.activeLayer,
+        paletteLayer,
+        codes,
+        layerOpacityOverride,
+        { transparentZero = true }
+      )
+    else
+      local overridePalNum = nil
+      if layer and layer.paletteNumbers then
+        overridePalNum = layer.paletteNumbers[idx]
+      end
 
-    ShaderPaletteController.applyLayerItemPalette(
-      layer,
-      item,
-      li == w.activeLayer,
-      app.appEditState and app.appEditState.romRaw,
-      overridePalNum,
-      layerOpacityOverride
-    )
+      ShaderPaletteController.applyLayerItemPalette(
+        layer,
+        item,
+        li == w.activeLayer,
+        app.appEditState and app.appEditState.romRaw,
+        overridePalNum,
+        layerOpacityOverride
+      )
+    end
   end
 
   -- Draw the tile itself
@@ -553,6 +569,9 @@ local function drawTileLayer(app, w, layerIndex, isFocused)
   local isPalWindow = WindowCaps.isGlobalPaletteWindow(w)
   local isPPUFrame = WindowCaps.isPpuFrame(w)
   local layer = w.layers and w.layers[layerIndex]
+  if layer and layer.kind == "text" and w.syncTextLayerTiles then
+    w:syncTextLayerTiles(app, layerIndex)
+  end
   local attrMode = windowUsesAttrMode(w, layer)
   if isPPUFrame and not attrMode then
     local PatternLayerGate = require("controllers.window.pattern_layer_gate")
@@ -1456,11 +1475,6 @@ drawNormalWindow = function(app, w, wm)
       w:drawGrid()
     end
   elseif WindowCaps.isChrLike(w) and drawChrBankLayer(app, w, w:getActiveLayerIndex() or 1) then
-  elseif WindowCaps.isTextEditor(w) then
-    if w.syncTilesFromPatternTable then
-      w:syncTilesFromPatternTable(app)
-    end
-    drawTileLayer(app, w, w:getActiveLayerIndex() or 1, isFocused)
   else
     local layers = w.layers or {}
     local drawOrder
@@ -1477,7 +1491,28 @@ drawNormalWindow = function(app, w, wm)
       table.insert(drawOrder, activeIdx)
     else
       drawOrder = {}
-      for li = 1, #layers do table.insert(drawOrder, li) end
+      if WindowCaps.isPpuFrame(w) then
+        -- Nametable, then text (written over that nametable), then sprites in front.
+        local nametableOrder, textOrder, otherOrder, spriteOrder = {}, {}, {}, {}
+        for li = 1, #layers do
+          local L = layers[li]
+          if L and L.kind == "sprite" then
+            spriteOrder[#spriteOrder + 1] = li
+          elseif L and L.kind == "text" then
+            textOrder[#textOrder + 1] = li
+          elseif NametableHelpers.isNametableLayer(L) and L.attrMode ~= true then
+            nametableOrder[#nametableOrder + 1] = li
+          else
+            otherOrder[#otherOrder + 1] = li
+          end
+        end
+        for _, li in ipairs(nametableOrder) do drawOrder[#drawOrder + 1] = li end
+        for _, li in ipairs(textOrder) do drawOrder[#drawOrder + 1] = li end
+        for _, li in ipairs(otherOrder) do drawOrder[#drawOrder + 1] = li end
+        for _, li in ipairs(spriteOrder) do drawOrder[#drawOrder + 1] = li end
+      else
+        for li = 1, #layers do table.insert(drawOrder, li) end
+      end
     end
 
     local drawSteps = SpriteLayerDraw.planLayerDrawSteps(layers, drawOrder, function(L)
