@@ -1,8 +1,14 @@
-# Stage-clear text: click, letter gap, fade wait
+# Contra ROM notes
 
-These notes are for the Contra hack ROM (`contra_be_v_02`). The stage-clear writer lives in PRG bank 4, mapped at CPU `$8000`. File offset of a CPU address in that bank is `0x10010 + (cpu - 0x8000)`. The same bytes are in `base.nes` and `base_edited.nes`.
+Notes on the Contra hack ROM (`contra_be_v_02`). The same bytes are in `base.nes` and `base_edited.nes`.
 
-The routine runs once per frame from the cutscene state machine. One call prints at most one glyph.
+Stage-clear text and the intro state machine live in PRG bank 4, mapped at CPU `$8000`. File offset is `0x10010 + (cpu - 0x8000)`.
+
+The sound driver lives in the bank with file base `0x4010`, mapped at CPU `$8000` while it runs. File offset is `0x4010 + (cpu - 0x8000)`.
+
+## Stage-clear text: click, letter gap, fade wait
+
+The writer runs once per frame from the cutscene state machine. One call prints at most one glyph.
 
 ## Sound on each visible letter
 
@@ -105,3 +111,43 @@ FF FF   00 0F   00 00   00 10   00 20   00 30   FF
 The index starts at 5 (`LDA #$05` at `$A371`, file `0x012382`) and counts down. `$FF` ends the fade.
 
 After the fade, `$A094` loads `$40` into `$2A` (64 frames, about 1.1 seconds). That hold is black, after the fade, not the wait before it.
+
+## Intro music
+
+The meteorite, red falcon, and bioengineered-girls screens share one song. The meteorite setup starts it once and then enters the intro state machine:
+
+```
+$9393  A9 43     LDA #$43        ; file 0x0113A3
+$9395  20 BC F9  JSR $F9BC
+$9398  4C A0 97  JMP $97A0
+```
+
+`$F9BC` is the same dispatcher as the typing click. Nothing in the three screens calls `$43` again. The meteor crash is a different id, `$31`, from `$93EE`. The intro printer's click is `$0E`.
+
+Id `$43` is the 3-byte record `10 EF 99` at file `0x0049F9`. Records are packed at CPU `$8920`, as with the typing click. The low 3 bits of the first byte are the channel. Bits 3–4 are how many extra records follow, so `$10` starts this record plus the next two:
+
+```
+$43  10 EF 99   square 1, script $99EF
+$44  01 61 9A   square 2, script $9A61
+$45  02 E2 9A   triangle, script $9AE2
+```
+
+`$44` and `$45` are the other two voices of this song. Each voice runs on its own until `$FF`, which clears that channel. Square 2 is the last to finish, at 3,780 frames (63 seconds on NTSC). Square 1 ends at 3,670 and the triangle at 3,600. After that the song is silent.
+
+The repeats are inside the score. `$FD lo hi` calls a phrase, and `$FF` returns from it. `$FE count lo hi` plays the bytes from that address through the `$FE` itself, `count` times, then continues. The counter is `$0148` on that channel. The handler increments it, compares it to `count`, and jumps back while it is still below. An equal count clears the counter and skips the `$FE`. A count of `$00` never matches, so that loop keeps going.
+
+Square 1 and square 2 both call the phrase at `$99B9` three times in a row (`FD B9 99` at `$99F5`, `$99F8`, `$99FB` on square 1, and at `$9A65`, `$9A68`, `$9A6B` on square 2). The phrase is four sections, each ending in `FE 04`:
+
+```
+$99C3  FE 04 B9 99
+$99D1  FE 04 C7 99
+$99DF  FE 04 D5 99
+$99EA  FE 04 E3 99
+$99EE  FF
+```
+
+Each section is six notes played 4 times. The opening `$DA` on the caller stores length `$0A`, and these notes all have a low nibble of 0, so each note waits 10 frames. One call of the phrase is 960 frames, 16 seconds. Three calls are 48 seconds.
+
+After the third call, each square plays a short ending of two more `FE 04` loops and then stops. Square 1's ending loops are `FE 04 FE 99` at `$9A08` and `FE 04 0C 9A` at `$9A16`, and its `$FF` is at `$9A60`. Square 2's `$FF` is at `$9AE1`. The triangle loops one section with `FE 03` and ends at `$9B20`. Those `$FF` bytes sit directly against the next voice, so replacing one with a longer loop opcode overwrites the following script.
+
+The score ends when each voice reaches `$FF`. Zero-page `$43` is the intro state machine's frame countdown for the meteor steps and the pauses, and the intro printer also uses it as the gap between glyphs (`LDA #$08` at `$9802`, file `0x011812`). The song keeps its own counter at `$0148`. A longer glyph gap makes the bioengineered-girls screen keep typing after the voices have already reached `$FF`. The three phrase calls are consecutive bytes in the score, and advancing to the next picture leaves them alone.
