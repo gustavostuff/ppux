@@ -151,3 +151,27 @@ Each section is six notes played 4 times. The opening `$DA` on the caller stores
 After the third call, each square plays a short ending of two more `FE 04` loops and then stops. Square 1's ending loops are `FE 04 FE 99` at `$9A08` and `FE 04 0C 9A` at `$9A16`, and its `$FF` is at `$9A60`. Square 2's `$FF` is at `$9AE1`. The triangle loops one section with `FE 03` and ends at `$9B20`. Those `$FF` bytes sit directly against the next voice, so replacing one with a longer loop opcode overwrites the following script.
 
 The score ends when each voice reaches `$FF`. Zero-page `$43` is the intro state machine's frame countdown for the meteor steps and the pauses, and the intro printer also uses it as the gap between glyphs (`LDA #$08` at `$9802`, file `0x011812`). The song keeps its own counter at `$0148`. A longer glyph gap makes the bioengineered-girls screen keep typing after the voices have already reached `$FF`. The three phrase calls are consecutive bytes in the score, and advancing to the next picture leaves them alone.
+
+## Pattern tiles $52 $54 $56 $60 $62, and $61
+
+These are the bytes that look like the palette for those pattern-table indexes. Clearing the palette to 00 there did not change the sprites on screen. Sprites are 8x16, so $54/$56/$60/$62 also draw $55/$57/$61/$63. There is no separate OAM byte for $55, $57, or $63.
+
+This bank is the gameplay sprite bank, file base `0x8010`, CPU `$8000` while those sprites are drawn. File offset is `0x8010 + (cpu - $8000)`. That is not the stage-clear text bank.
+
+Metasprite ids `$35`, `$36`, `$37`, and `$39` store the tiles with palette 02 already in the attribute. Flip bits sit in the same byte (`$42`, `$82`, `$C2`).
+
+```
+$35  $9862  file 0x009872   tiles $54 $56 at 0x009875, 0x009879, 0x00988D, 0x009891
+$36  $9883  file 0x009893   tiles $56 $52 $54 at 0x009896, 0x00989E, 0x0098A2, 0x0098A6
+$37  $9898  file 0x0098A8   tile $52 at 0x0098AB
+$39  $98BA  file 0x0098CA   tiles $60 $62 at 0x0098CD through 0x0098E9, every 4th byte
+```
+
+The other direct write is tile `$61` with the palette in the instruction, not in a metasprite. It runs from `$91F8` only when `$30` is 4:
+
+```
+$9206  A9 61     LDA #$61        ; file 0x009216
+$9208  9D 01 02  STA $0201,X
+$920B  A9 02     LDA #$02        ; immediate at file 0x00921C
+$920D  9D 02 02  STA $0202,X
+```
