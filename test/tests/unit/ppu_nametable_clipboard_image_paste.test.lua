@@ -467,6 +467,45 @@ describe("PPU frame nametable OS clipboard image paste", function()
     expect(reads).toBe(0)
   end)
 
+  it("pastes the OS image ahead of an in-app tile copy", function()
+    local copied = makeTile(1, 2)
+    local dest = makeTile(2, 7)
+    local app, bank = makeApp({ copied, dest })
+    local selected = { col = 0, row = 0 }
+    local win = makeWindow({
+      cells = {
+        [0] = copied,
+        [1] = dest,
+      },
+      getSelected = function()
+        return selected.col, selected.row, 1
+      end,
+    })
+    win._app = app
+    local img = love.image.newImageData(8, 8)
+    fillRect(img, 0, 0, 8, 8, 0, 0, 0, 1)
+    fillRect(img, 0, 0, 8, 1, 1, 1, 1, 1)
+    local reads = 0
+    ClipboardNative.getImageData = function()
+      reads = reads + 1
+      return img
+    end
+    local ctx = makeCtx(win)
+    ctx.app = app
+
+    expect(KeyboardClipboardController.performClipboardAction(ctx, win, "copy")).toBe(true)
+    selected.col = 1
+    expect(KeyboardClipboardController.performClipboardAction(ctx, win, "paste")).toBe(true)
+    expect(reads).toBe(1)
+    expect(ctx.statusText).toBe("Pasted image into 1 tile")
+    expect(dest.pixels[1]).toBe(1)
+    expect(dest.pixels[64]).toBe(0)
+    expectSolid(copied.pixels, 2)
+    local decoded = chr.decodeTile(bank, 2)
+    expect(decoded[1]).toBe(1)
+    expect(decoded[64]).toBe(0)
+  end)
+
   it("falls through to the tile clipboard when the OS clipboard has no image", function()
     ClipboardNative.getImageData = function()
       return nil, "no_image"

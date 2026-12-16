@@ -375,7 +375,8 @@ You can drag and drop a PNG onto the window under the mouse (or the focused wind
 * At most 4 colors. Fully transparent pixels are index 0. Opaque colors, including black, rank from 1 so they stay separate from transparency. Width and height must be multiples of 8.
 * One selected tile takes the image's top-left 8×8. A multi-selection uses that box: each selected cell takes the 8×8 at the same offset, and cells that are not selected are left alone. Quads past the image are ignored.
 * On an 8×16 CHR/ROM bank, the selected pair is both tiles, matching the highlight.
-* If tiles are already on the in-app clipboard, that paste is used and the OS image is left alone.
+* On a **PPU Frame** tile layer, an image on the OS clipboard is pasted first. The in-app tile clipboard is used only when the OS clipboard has no image.
+* On **CHR / ROM bank** windows, tiles already on the in-app clipboard are pasted and the OS image is left alone.
 
 The `ppux_clipboard` C library helper does the read. Without it, paste reports that the image clipboard is unavailable. This has been tested on Linux.
 

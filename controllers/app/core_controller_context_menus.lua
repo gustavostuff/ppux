@@ -531,8 +531,8 @@ function AppCoreController:_appendPasteContextMenuItem(items, context)
     return items
   end
   -- PPU nametable and CHR/ROM bank paste can read an OS image, so the row stays
-  -- available even when the in-app tile clipboard is empty. A copied tile still
-  -- wins at paste time; otherwise this row pastes the in-app tile clipboard.
+  -- available even when the in-app tile clipboard is empty. On a PPU frame the OS
+  -- image wins when one is present. On a CHR/ROM bank a copied tile still wins.
   local canPasteImage = availability and (availability.ppuNametableOsImage or availability.chrBankOsImage)
   if not (availability and availability.allowed and (canPasteImage or KeyboardClipboardController.hasClipboardData())) then
     return items

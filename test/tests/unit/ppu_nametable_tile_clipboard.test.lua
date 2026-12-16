@@ -180,24 +180,69 @@ describe("PPU nametable tile clipboard paste", function()
     expect(win:get(2, 1, 1)).toBe(tiles.visible)
   end)
 
-  it("places a copied tile even when an OS image is also on the clipboard", function()
+  it("pastes an OS image ahead of a copied nametable tile", function()
     local tiles = makePool()
     local win = makeWin()
     local ctx = makeCtx(win, tiles)
     win:setNametableByteAt(1, 1, 10, tiles.pool, 1)
     win:setNametableByteAt(2, 1, 0, tiles.pool, 1)
+    local bank = {}
+    for i = 1, 256 * 16 do
+      bank[i] = 0
+    end
+    ctx.app.appEditState.chrBanksBytes[16] = bank
+    ctx.app.undoRedo = {
+      activeEvent = nil,
+      startPaintEvent = function(self)
+        self.activeEvent = { type = "paint", pixels = {} }
+      end,
+      finishPaintEvent = function(self)
+        self.activeEvent = nil
+        return true
+      end,
+      recordPixelChange = function() end,
+    }
     local reads = 0
     ClipboardNative.getImageData = function()
       reads = reads + 1
-      return love.image.newImageData(8, 8)
+      local img = love.image.newImageData(8, 8)
+      img:mapPixel(function(_, y)
+        if y == 0 then
+          return 1, 1, 1, 1
+        end
+        return 0, 0, 0, 1
+      end)
+      return img
     end
 
     copyPaste(ctx, win, 1, 1, 2, 1)
 
-    expect(reads).toBe(0)
-    expect(win:get(2, 1, 1)).toBe(tiles.copied)
+    expect(reads).toBe(1)
+    expect(win.nametableBytes[1 * COLS + 2 + 1]).toBe(0)
+    expect(win:get(2, 1, 1)).toBe(tiles.empty)
     expect(tiles.empty.pixels[1]).toBe(1)
+    expect(tiles.empty.pixels[2]).toBe(1)
+    expect(tiles.empty.pixels[64]).toBe(0)
+    expect(tiles.copied.pixels[1]).toBe(2)
+    expect(ctx.statusText).toBe("Pasted image into 1 tile")
+  end)
+
+  it("pastes the copied tile when the OS image helper is unavailable", function()
+    local tiles = makePool()
+    local win = makeWin()
+    local ctx = makeCtx(win, tiles)
+    win:setNametableByteAt(1, 1, 10, tiles.pool, 1)
+    win:setNametableByteAt(2, 1, 0, tiles.pool, 1)
+    ClipboardNative.getImageData = function()
+      return nil, "unavailable"
+    end
+
+    copyPaste(ctx, win, 1, 1, 2, 1)
+
+    expect(win.nametableBytes[1 * COLS + 2 + 1]).toBe(10)
+    expect(win:get(2, 1, 1)).toBe(tiles.copied)
     expect(ctx.statusText).toBe("Pasted 1 tile")
+    expect(ctx.toast).toBeNil()
   end)
 
   it("copies a single tile in column 0 and row 0", function()

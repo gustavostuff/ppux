@@ -1394,11 +1394,16 @@ local function doCopy(ctx, focus)
   return true
 end
 
-local function pasteSelectedTileClipboardImage(ctx, focus, layerIndex)
+local function pasteSelectedTileClipboardImage(ctx, focus, layerIndex, opts)
   local ClipboardNative = require("utils.ppux_clipboard_native")
   local img, err = ClipboardNative.getImageData()
   if not img then
     if err == "no_image" then
+      return false
+    end
+    -- PPU frame paste checks the OS image first. A missing helper must not
+    -- block the in-app tile clipboard when that is the only payload left.
+    if err == "unavailable" and opts and opts.allowTileFallback then
       return false
     end
     if err == "unavailable" then
@@ -1465,12 +1470,15 @@ local function doPaste(ctx, focus, opts)
 
   local layerIndex = avail.layerIndex
   local layer = avail.layer
-  -- A copied tile is placed by its pattern-table slot, or painted onto CHR/ROM bank
-  -- tiles. An OS image is painted into the selected cells only when no tile has been
-  -- copied. The blank nametable tile is one shared pattern, so an image would replace
-  -- that CHR in every empty cell.
-  if (avail.ppuNametableOsImage or avail.chrBankOsImage) and not hasTileClipboardPayload(clipboard) then
-    if pasteSelectedTileClipboardImage(ctx, focus, layerIndex) then
+  -- PPU frame nametable paste reads the OS image first. The in-app tile clipboard
+  -- runs only when that read finds no image, or the native helper is missing.
+  -- CHR/ROM banks still place a copied tile ahead of an OS image.
+  local tilePayload = hasTileClipboardPayload(clipboard)
+  local tryOsImage = avail.ppuNametableOsImage or (avail.chrBankOsImage and not tilePayload)
+  if tryOsImage then
+    if pasteSelectedTileClipboardImage(ctx, focus, layerIndex, {
+      allowTileFallback = avail.ppuNametableOsImage and tilePayload,
+    }) then
       return true
     end
     if not clipboard or not clipboard.kind then
