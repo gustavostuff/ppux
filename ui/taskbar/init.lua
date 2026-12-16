@@ -627,6 +627,17 @@ function Taskbar:mousepressed(x, y, button)
 
   if button == 2 or button == 3 then
     local btn = self:getButtonAt(x, y)
+    if btn and btn.isKindGroupButton == true then
+      if self._hideKindGroupMenu then
+        self:_hideKindGroupMenu()
+      end
+      if self.app and self.app.hideAppContextMenus then
+        self.app:hideAppContextMenus()
+      end
+      if UserInput.beginTaskbarKindGroupContextMenu(btn.kindGroupWindows, x, y, button) then
+        return true
+      end
+    end
     if btn and btn.isMinimizedWindowButton and btn.minimizedWindow then
       if self.app and self.app.hideAppContextMenus then
         self.app:hideAppContextMenus()

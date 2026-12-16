@@ -170,6 +170,19 @@ function AppCoreController.new()
     colGap = 0,
     splitIconCell = true,
   })
+  self.kindGroupContextMenu = ContextualMenuController.new({
+    getBounds = function()
+      local canvas = self.canvas
+      return {
+        w = canvas and canvas.getWidth and canvas:getWidth() or 0,
+        h = canvas and canvas.getHeight and canvas:getHeight() or 0,
+      }
+    end,
+    cellH = UiScale.menuCellSize(),
+    padding = 0,
+    colGap = 0,
+    splitIconCell = true,
+  })
   self.ppuTileContextMenu = ContextualMenuController.new({
     getBounds = function()
       local canvas = self.canvas

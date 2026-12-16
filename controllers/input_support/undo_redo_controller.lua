@@ -362,6 +362,18 @@ function UndoRedoController:addWindowRestoreMinimizedAllEvent(event)
   return self:_pushEvent(event)
 end
 
+function UndoRedoController:addWindowSwapMinimizedEvent(event)
+  if not event or event.type ~= "window_swap_minimized" then
+    return false
+  end
+  local minimizedCount = type(event.minimizedTargets) == "table" and #event.minimizedTargets or 0
+  local restoredCount = type(event.restoredTargets) == "table" and #event.restoredTargets or 0
+  if minimizedCount + restoredCount == 0 then
+    return false
+  end
+  return self:_pushEvent(event)
+end
+
 function UndoRedoController:addWindowExpandAllEvent(event)
   if not event or event.type ~= "window_expand_all" then
     return false

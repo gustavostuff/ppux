@@ -151,6 +151,7 @@ M.APP_MODAL_TEXTINPUT_ROUTES = {
 M.APP_CONTEXT_MENU_KEYS = {
   "windowHeaderContextMenu",
   "emptySpaceContextMenu",
+  "kindGroupContextMenu",
   "ppuTileContextMenu",
   "paletteLinkContextMenu",
 }
@@ -159,6 +160,7 @@ M.APP_CONTEXT_MENU_KEYS = {
 M.APP_OVERLAY_CONTEXT_MENU_KEYS = {
   "windowHeaderContextMenu",
   "emptySpaceContextMenu",
+  "kindGroupContextMenu",
   "ppuTileContextMenu",
   "paletteLinkContextMenu",
   "e2eOverlayMenu",

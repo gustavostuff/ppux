@@ -344,6 +344,40 @@ local function recordRestoreMinimizedAllUndo(self, restoredWins, beforeFocusedWi
   })
 end
 
+local function recordSwapMinimizedUndo(self, minimizedWins, restoredWins, beforeFocusedWin, afterFocusedWin)
+  local minimizedCount = type(minimizedWins) == "table" and #minimizedWins or 0
+  local restoredCount = type(restoredWins) == "table" and #restoredWins or 0
+  if minimizedCount + restoredCount == 0 then
+    return
+  end
+  local undoRedo = getUndoRedoFromCtx()
+  if not (undoRedo and undoRedo.addWindowSwapMinimizedEvent) then
+    return
+  end
+  undoRedo:addWindowSwapMinimizedEvent({
+    type = "window_swap_minimized",
+    wm = self,
+    minimizedTargets = minimizedWins,
+    restoredTargets = restoredWins,
+    beforeFocusedWin = beforeFocusedWin,
+    afterFocusedWin = afterFocusedWin,
+  })
+end
+
+local function windowsForGroupMinimize(windows)
+  local out = {}
+  if type(windows) ~= "table" then
+    return out
+  end
+  for i = 1, #windows do
+    local win = windows[i]
+    if win and not win._closed and win._groupHidden ~= true then
+      out[#out + 1] = win
+    end
+  end
+  return out
+end
+
 local function recordCollapseAllUndo(self, evt)
   local undoRedo = getUndoRedoFromCtx()
   if not (undoRedo and undoRedo.addWindowCollapseAllEvent) then
@@ -1875,6 +1909,91 @@ function WM:maximizeAll(opts)
     recordRestoreMinimizedAllUndo(self, targets, beforeFocusedWin, self.focused)
   end
   return any
+end
+
+--- Minimize the given windows. Windows outside the list are left alone.
+function WM:minimizeWindows(windows, opts)
+  opts = opts or {}
+  local recordUndo = (opts.recordUndo ~= false)
+  local beforeFocusedWin = self.focused
+  local minimized = {}
+  for _, win in ipairs(windowsForGroupMinimize(windows)) do
+    if self:minimizeWindow(win, { recordUndo = false }) then
+      minimized[#minimized + 1] = win
+    end
+  end
+  if #minimized == 0 then
+    return false
+  end
+  if recordUndo then
+    recordMinimizeAllUndo(self, minimized, beforeFocusedWin)
+  end
+  return true
+end
+
+--- Restore the minimized windows in the list. Windows outside the list are left alone.
+function WM:maximizeWindows(windows, opts)
+  opts = opts or {}
+  local recordUndo = (opts.recordUndo ~= false)
+  local targets = {}
+  for _, win in ipairs(windowsForGroupMinimize(windows)) do
+    if win._minimized then
+      targets[#targets + 1] = win
+    end
+  end
+  if #targets == 0 then
+    return false
+  end
+
+  local beforeFocusedWin = self.focused
+  local any = false
+  for _, win in ipairs(targets) do
+    if self:restoreMinimizedWindow(win, { recordUndo = false }) then
+      any = true
+    end
+  end
+  if recordUndo and any then
+    recordRestoreMinimizedAllUndo(self, targets, beforeFocusedWin, self.focused)
+  end
+  return any
+end
+
+--- Open windows in the list become minimized, and minimized ones open.
+--- A focused window outside the list keeps focus. If focus was inside the list and
+--- that window is now minimized, focus moves to the last window that opened.
+function WM:swapMinimizedWindows(windows, opts)
+  opts = opts or {}
+  local recordUndo = (opts.recordUndo ~= false)
+  local beforeFocusedWin = self.focused
+  local toMinimize = {}
+  local toRestore = {}
+  for _, win in ipairs(windowsForGroupMinimize(windows)) do
+    if win._minimized then
+      toRestore[#toRestore + 1] = win
+    else
+      toMinimize[#toMinimize + 1] = win
+    end
+  end
+  if #toMinimize == 0 and #toRestore == 0 then
+    return false
+  end
+  for _, win in ipairs(toMinimize) do
+    self:minimizeWindow(win, { recordUndo = false })
+  end
+  for _, win in ipairs(toRestore) do
+    self:restoreMinimizedWindow(win, { recordUndo = false, focus = false })
+  end
+  if isWindowVisibleForInteraction(beforeFocusedWin) then
+    if self.focused ~= beforeFocusedWin then
+      self:setFocus(beforeFocusedWin)
+    end
+  elseif #toRestore > 0 then
+    self:setFocus(toRestore[#toRestore])
+  end
+  if recordUndo then
+    recordSwapMinimizedUndo(self, toMinimize, toRestore, beforeFocusedWin, self.focused)
+  end
+  return true
 end
 
 function WM:sortWindowsByTitle(descending)

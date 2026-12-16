@@ -301,6 +301,7 @@ local function eachAppContextMenu(app, fn)
   local menus = {
     app.windowHeaderContextMenu,
     app.emptySpaceContextMenu,
+    app.kindGroupContextMenu,
     app.ppuTileContextMenu,
     app.paletteLinkContextMenu,
     app.e2eOverlayMenu,

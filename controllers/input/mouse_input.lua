@@ -307,6 +307,14 @@ local function handleContextMenuRelease(button, x, y)
     return false
   end
 
+  if pending.kind == "taskbar_kind_group" then
+    if app.showKindGroupContextMenu and type(pending.windows) == "table" then
+      app:showKindGroupContextMenu(pending.windows, x, y)
+      return true
+    end
+    return false
+  end
+
   if pending.kind == "window_header" then
     if app.showWindowHeaderContextMenu and pending.win then
       local opts = pending.forMinimizedTaskbarButton and { forMinimizedTaskbarButton = true } or nil
@@ -463,6 +471,21 @@ local function handleContextMenuRelease(button, x, y)
   end
 
   return false
+end
+
+function M.beginTaskbarKindGroupContextMenu(windows, canvasX, canvasY, button)
+  if button ~= 2 and button ~= 3 then
+    return false
+  end
+  if not ctx or type(windows) ~= "table" or #windows < 2 then
+    return false
+  end
+  local snapshot = {}
+  for i = 1, #windows do
+    snapshot[i] = windows[i]
+  end
+  beginContextMenuClick("taskbar_kind_group", canvasX, canvasY, button, nil, { windows = snapshot })
+  return true
 end
 
 --- Palette link handle on the app-top docked toolbar (canvas coordinates throughout).

@@ -293,6 +293,13 @@ function M.beginPaletteLinkContextFromAppTopBar(win, canvasX, canvasY, button)
   return false
 end
 
+function M.beginTaskbarKindGroupContextMenu(windows, canvasX, canvasY, button)
+  if MouseInput.beginTaskbarKindGroupContextMenu then
+    return MouseInput.beginTaskbarKindGroupContextMenu(windows, canvasX, canvasY, button)
+  end
+  return false
+end
+
 function M.beginTaskbarMinimizedWindowContextMenu(win, canvasX, canvasY, button)
   if MouseInput.beginTaskbarMinimizedWindowContextMenu then
     return MouseInput.beginTaskbarMinimizedWindowContextMenu(win, canvasX, canvasY, button)

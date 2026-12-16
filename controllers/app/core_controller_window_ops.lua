@@ -41,6 +41,9 @@ function AppCoreController:hideAppContextMenus()
   if self.paletteLinkContextMenu then
     self.paletteLinkContextMenu:hide()
   end
+  if self.kindGroupContextMenu then
+    self.kindGroupContextMenu:hide()
+  end
 end
 
 function AppCoreController:_hideAllContextMenus()
@@ -562,6 +565,17 @@ function AppCoreController:showEmptySpaceContextMenu(x, y)
   local cx, cy = self:contentPointToCanvasPoint(x, y)
   self.emptySpaceContextMenu:showAt(cx, cy, self:_buildEmptySpaceContextMenuItems())
   return self.emptySpaceContextMenu:isVisible()
+end
+
+function AppCoreController:showKindGroupContextMenu(windows, x, y)
+  if not (self.kindGroupContextMenu and type(windows) == "table" and #windows >= 2
+      and type(x) == "number" and type(y) == "number") then
+    return false
+  end
+  self:_hideAllContextMenus()
+  local cx, cy = self:contentPointToCanvasPoint(x, y)
+  self.kindGroupContextMenu:showAt(cx, cy, self:_buildKindGroupContextMenuItems(windows))
+  return self.kindGroupContextMenu:isVisible()
 end
 
 --- Mouse and window geometry use full canvas coordinates (including the top toolbar strip).

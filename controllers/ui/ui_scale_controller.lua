@@ -129,6 +129,7 @@ function M.applyForCrtMode(app, enabled)
   if app then
     applyMenuScale(app.windowHeaderContextMenu)
     applyMenuScale(app.emptySpaceContextMenu)
+    applyMenuScale(app.kindGroupContextMenu)
 
     if app.taskbar then
       app.taskbar.h = UiScale.taskbarHeight()

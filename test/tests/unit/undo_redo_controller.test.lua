@@ -834,6 +834,42 @@ describe("UndoRedoController - window minimize", function()
     expect(winB._minimized).toBe(false)
   end)
 
+  it("swap minimized windows records one step and leaves windows outside the list alone", function()
+    local ur = UndoRedoController.new(10)
+    local wm = WM.new()
+    local winA = { title = "A", _closed = false, _minimized = false }
+    local winB = { title = "B", _closed = false, _minimized = true }
+    local winC = { title = "C", _closed = false, _minimized = false }
+    wm:add(winA)
+    wm:add(winB)
+    wm:add(winC)
+    wm:setFocus(winA)
+
+    local prevCtx = rawget(_G, "ctx")
+    _G.ctx = { app = { undoRedo = ur, wm = wm } }
+    expect(wm:swapMinimizedWindows({ winA, winB })).toBe(true)
+    _G.ctx = prevCtx
+
+    expect(winA._minimized).toBe(true)
+    expect(winB._minimized).toBe(false)
+    expect(winC._minimized).toBe(false)
+    expect(wm:getFocus()).toBe(winB)
+    expect(#ur.stack).toBe(1)
+    expect(ur.stack[1].type).toBe("window_swap_minimized")
+
+    local app = { wm = wm }
+    expect(ur:undo(app)).toBe(true)
+    expect(winA._minimized).toBe(false)
+    expect(winB._minimized).toBe(true)
+    expect(winC._minimized).toBe(false)
+    expect(wm:getFocus()).toBe(winA)
+
+    expect(ur:redo(app)).toBe(true)
+    expect(winA._minimized).toBe(true)
+    expect(winB._minimized).toBe(false)
+    expect(wm:getFocus()).toBe(winB)
+  end)
+
   it("collapse all records one batch; undo restores layout", function()
     local ur = UndoRedoController.new(10)
     local wm = WM.new()

@@ -269,6 +269,49 @@ function AppCoreController:_buildEmptySpaceContextMenuItems()
   }
 end
 
+function AppCoreController:_buildKindGroupContextMenuItems(windows)
+  local list = {}
+  if type(windows) == "table" then
+    for i = 1, #windows do
+      list[i] = windows[i]
+    end
+  end
+  local wm = self.wm
+  local function run(methodName)
+    self:hideAppContextMenus()
+    if wm and wm[methodName] then
+      wm[methodName](wm, list)
+    end
+  end
+
+  return {
+    {
+      text = "Maximize all",
+      menuGroup = "tb_kind_group",
+      enabled = true,
+      callback = function()
+        run("maximizeWindows")
+      end,
+    },
+    {
+      text = "Minimize all",
+      menuGroup = "tb_kind_group",
+      enabled = true,
+      callback = function()
+        run("minimizeWindows")
+      end,
+    },
+    {
+      text = "Swap minimized and maximized",
+      menuGroup = "tb_kind_group",
+      enabled = true,
+      callback = function()
+        run("swapMinimizedWindows")
+      end,
+    },
+  }
+end
+
 local function setWindowActiveLayer(win, layerIndex)
   if not (win and type(layerIndex) == "number") then
     return

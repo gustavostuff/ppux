@@ -836,6 +836,118 @@ describe("taskbar.lua - minimized windows strip", function()
     expect(alpha._minimized).toBeFalsy()
   end)
 
+  it("opens the group context menu on right click and leaves a single window on the header menu", function()
+    local MouseInput = require("controllers.input.mouse_input")
+    local wm = WM.new()
+    local shownGroup = nil
+    local shownHeader = nil
+    local app = {
+      wm = wm,
+      canvas = {
+        getWidth = function() return 320 end,
+        getHeight = function() return 240 end,
+      },
+      groupTaskbarByKind = true,
+      hideAppContextMenus = function() end,
+      showKindGroupContextMenu = function(_, windows)
+        shownGroup = windows
+      end,
+      showWindowHeaderContextMenu = function(_, win)
+        shownHeader = win
+      end,
+    }
+    local taskbar = Taskbar.new(app, { h = 15 })
+    wm.taskbar = taskbar
+
+    local zulu = { title = "Zulu", kind = "palette", _closed = false, _minimized = false }
+    local banks = { title = "Banks", kind = "chr", _closed = false, _minimized = false }
+    local alpha = { title = "Alpha", kind = "palette", _closed = false, _minimized = false }
+    wm:add(zulu)
+    wm:add(banks)
+    wm:add(alpha)
+    taskbar:updateLayout(320, 240)
+
+    local groupButton = nil
+    for _, button in ipairs(taskbar.buttons) do
+      if button.isKindGroupButton == true then
+        groupButton = button
+        break
+      end
+    end
+    expect(groupButton).toBeTruthy()
+
+    MouseInput.setup({
+      wm = function() return wm end,
+      getMode = function() return "tile" end,
+      getPainting = function() return false end,
+      setPainting = function() end,
+      app = app,
+    }, { active = false, pending = false }, { active = false }, {})
+
+    local px = groupButton.x + 1
+    local py = groupButton.y + 1
+    expect(taskbar:mousepressed(px, py, 2)).toBeTruthy()
+    expect(taskbar.kindGroupMenu == nil or taskbar.kindGroupMenu:isVisible() ~= true).toBeTruthy()
+    MouseInput.mousereleased(px, py, 2)
+    expect(shownGroup).toBeTruthy()
+    expect(#shownGroup).toBe(2)
+    expect(shownHeader).toBeNil()
+
+    shownGroup = nil
+    local banksButton = nil
+    for _, button in ipairs(taskbar.buttons) do
+      if button.minimizedWindow == banks then
+        banksButton = button
+      end
+    end
+    expect(banksButton).toBeTruthy()
+    expect(banksButton.isKindGroupButton).toBeFalsy()
+    local bx = banksButton.x + 1
+    local by = banksButton.y + 1
+    expect(taskbar:mousepressed(bx, by, 2)).toBeTruthy()
+    MouseInput.mousereleased(bx, by, 2)
+    expect(shownGroup).toBeNil()
+    expect(shownHeader).toBe(banks)
+  end)
+
+  it("minimizes, maximizes, and swaps only the windows passed in", function()
+    local wm = WM.new()
+    local openA = { title = "A", _closed = false, _minimized = false }
+    local minimizedB = { title = "B", _closed = false, _minimized = true }
+    local other = { title = "Other", _closed = false, _minimized = false }
+    wm:add(openA)
+    wm:add(minimizedB)
+    wm:add(other)
+    wm:setFocus(other)
+
+    expect(wm:minimizeWindows({ openA, minimizedB })).toBe(true)
+    expect(openA._minimized).toBe(true)
+    expect(minimizedB._minimized).toBe(true)
+    expect(other._minimized).toBe(false)
+    expect(wm:getFocus()).toBe(other)
+
+    expect(wm:maximizeWindows({ openA, minimizedB })).toBe(true)
+    expect(openA._minimized).toBe(false)
+    expect(minimizedB._minimized).toBe(false)
+    expect(other._minimized).toBe(false)
+
+    openA._minimized = false
+    minimizedB._minimized = true
+    other._minimized = false
+    wm:setFocus(openA)
+    expect(wm:swapMinimizedWindows({ openA, minimizedB })).toBe(true)
+    expect(openA._minimized).toBe(true)
+    expect(minimizedB._minimized).toBe(false)
+    expect(other._minimized).toBe(false)
+    expect(wm:getFocus()).toBe(minimizedB)
+
+    wm:setFocus(other)
+    expect(wm:swapMinimizedWindows({ openA, minimizedB })).toBe(true)
+    expect(openA._minimized).toBe(false)
+    expect(minimizedB._minimized).toBe(true)
+    expect(wm:getFocus()).toBe(other)
+  end)
+
   it("keeps grouped-window menu icons white in the light theme", function()
     local colors = require("app_colors")
     local previous = colors:getTheme()

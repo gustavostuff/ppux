@@ -999,6 +999,52 @@ local function applyWindowMinimizeAllEvent(event, direction, app)
   return true
 end
 
+local function applyWindowSwapMinimizedEvent(event, direction, app)
+  if not (event and event.type == "window_swap_minimized") then
+    return false
+  end
+  local wm = event.wm or (app and app.wm)
+  if not wm then
+    return false
+  end
+  local minimizedTargets = event.minimizedTargets or {}
+  local restoredTargets = event.restoredTargets or {}
+  if direction == "undo" then
+    for i = 1, #restoredTargets do
+      local w = restoredTargets[i]
+      if w and not w._closed and wm.minimizeWindow then
+        wm:minimizeWindow(w, { recordUndo = false })
+      end
+    end
+    for i = 1, #minimizedTargets do
+      local w = minimizedTargets[i]
+      if w and not w._closed and w._minimized and wm.restoreMinimizedWindow then
+        wm:restoreMinimizedWindow(w, { recordUndo = false, focus = false })
+      end
+    end
+    if wm.setFocus then
+      wm:setFocus(event.beforeFocusedWin)
+    end
+  else
+    for i = 1, #minimizedTargets do
+      local w = minimizedTargets[i]
+      if w and not w._closed and wm.minimizeWindow then
+        wm:minimizeWindow(w, { recordUndo = false })
+      end
+    end
+    for i = 1, #restoredTargets do
+      local w = restoredTargets[i]
+      if w and not w._closed and wm.restoreMinimizedWindow then
+        wm:restoreMinimizedWindow(w, { recordUndo = false, focus = false })
+      end
+    end
+    if wm.setFocus then
+      wm:setFocus(event.afterFocusedWin)
+    end
+  end
+  return true
+end
+
 local function applyWindowRestoreMinimizedAllEvent(event, direction, app)
   if not (event and event.type == "window_restore_minimized_all") then
     return false
@@ -1398,6 +1444,10 @@ M.COMMANDS = {
   window_minimize_batch = { describe = describeStatic("Minimize others"), apply = applyWindowMinimizeBatchEvent },
   window_minimize_all = { describe = describeStatic("Minimize all"), apply = applyWindowMinimizeAllEvent },
   window_restore_minimized_all = { describe = describeStatic("Maximize all"), apply = applyWindowRestoreMinimizedAllEvent },
+  window_swap_minimized = {
+    describe = describeStatic("Swap minimized and maximized"),
+    apply = applyWindowSwapMinimizedEvent,
+  },
   window_collapse_all = { describe = describeStatic("Collapse all"), apply = applyWindowCollapseAllEvent },
   window_link_handle_activate = {
     describe = describeStatic("Focus linked windows"),

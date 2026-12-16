@@ -219,6 +219,70 @@ describe("core_controller.lua - contextual menu helpers", function()
     expect(items[7].text).toBe("Keep always on top")
   end)
 
+  it("builds the grouped taskbar context menu and runs it on that group only", function()
+    local calls = {}
+    local windows = {
+      { title = "Alpha" },
+      { title = "Zulu" },
+    }
+    local app = setmetatable({
+      wm = {
+        maximizeWindows = function(_, list)
+          calls[#calls + 1] = { "max", list }
+        end,
+        minimizeWindows = function(_, list)
+          calls[#calls + 1] = { "min", list }
+        end,
+        swapMinimizedWindows = function(_, list)
+          calls[#calls + 1] = { "swap", list }
+        end,
+      },
+      hideAppContextMenus = function() end,
+    }, AppCoreController)
+
+    local items = app:_buildKindGroupContextMenuItems(windows)
+    expect(#items).toBe(3)
+    expect(items[1].text).toBe("Maximize all")
+    expect(items[2].text).toBe("Minimize all")
+    expect(items[3].text).toBe("Swap minimized and maximized")
+    items[1].callback()
+    items[2].callback()
+    items[3].callback()
+    expect(calls[1][1]).toBe("max")
+    expect(calls[2][1]).toBe("min")
+    expect(calls[3][1]).toBe("swap")
+    expect(calls[1][2][1]).toBe(windows[1])
+    expect(calls[3][2][2]).toBe(windows[2])
+  end)
+
+  it("shows the grouped taskbar context menu only for a group", function()
+    local shown = nil
+    local app = setmetatable({
+      contentPointToCanvasPoint = function(_, x, y)
+        return x, y
+      end,
+      _hideAllContextMenus = function() end,
+      kindGroupContextMenu = {
+        showAt = function(_, x, y, items)
+          shown = { x = x, y = y, items = items }
+        end,
+        isVisible = function()
+          return true
+        end,
+      },
+      wm = {},
+      hideAppContextMenus = function() end,
+    }, AppCoreController)
+
+    expect(app:showKindGroupContextMenu({ { title = "Only" } }, 4, 5)).toBe(false)
+    expect(shown).toBeNil()
+    expect(app:showKindGroupContextMenu({ { title = "A" }, { title = "B" } }, 4, 5)).toBe(true)
+    expect(shown.x).toBe(4)
+    expect(shown.y).toBe(5)
+    expect(shown.items[1].text).toBe("Maximize all")
+    expect(shown.items[3].text).toBe("Swap minimized and maximized")
+  end)
+
   it("builds the empty-space context menu entries in the expected order", function()
     local app = setmetatable({
       hasLoadedROM = function() return true end,
