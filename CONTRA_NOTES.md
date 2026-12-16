@@ -1,3 +1,5 @@
+NOTE: Most of this doc is AI-generated, except the last part.
+
 # Contra ROM notes
 
 Notes on the Contra hack ROM (`contra_be_v_02`). The same bytes are in `base.nes` and `base_edited.nes`.
@@ -154,11 +156,11 @@ The score ends when each voice reaches `$FF`. Zero-page `$43` is the intro state
 
 ## Pattern tiles $52 $54 $56 $60 $62, and $61
 
-These are the bytes that look like the palette for those pattern-table indexes. Clearing the palette to 00 there did not change the sprites on screen. Sprites are 8x16, so $54/$56/$60/$62 also draw $55/$57/$61/$63. There is no separate OAM byte for $55, $57, or $63.
+Sprites are 8x16, so $54/$56/$60/$62 also draw $55/$57/$61/$63. There is no separate OAM byte for $55, $57, or $63. Clearing only these attribute bytes did not recolor the flying bullet, because that update forces its own palette. The bytes are the palette for every other draw of the same frames.
 
 This bank is the gameplay sprite bank, file base `0x8010`, CPU `$8000` while those sprites are drawn. File offset is `0x8010 + (cpu - $8000)`. That is not the stage-clear text bank.
 
-Metasprite ids `$35`, `$36`, `$37`, and `$39` store the tiles with palette 02 already in the attribute. Flip bits sit in the same byte (`$42`, `$82`, `$C2`).
+Metasprite ids `$35`–`$3A` store these tiles. The original attribute was palette 02, with the flip bits in the same byte (`$42`, `$82`, `$C2`). The palette bits are now 00 (`$00`, `$40`, `$80`, `$C0`).
 
 ```
 $35  $9862  file 0x009872   tiles $54 $56 at 0x009875, 0x009879, 0x00988D, 0x009891
@@ -172,6 +174,31 @@ The other direct write is tile `$61` with the palette in the instruction, not in
 ```
 $9206  A9 61     LDA #$61        ; file 0x009216
 $9208  9D 01 02  STA $0201,X
-$920B  A9 02     LDA #$02        ; immediate at file 0x00921C
+$920B  A9 00     LDA #$00        ; immediate at file 0x00921C, was $02
 $920D  9D 02 02  STA $0202,X
 ```
+
+Those same frames are not only the flying bullet. Anything that draws them without forcing a palette uses the attribute stored here. The low two bits of each of those bytes are now 00. Flip bits are unchanged. Tiles $58, $5A, $5C, $5E, $64, and $66 are the other pieces of frames $35–$3A, so they follow. The direct tile $61 write below is 00 as well.
+
+The bullet update still replaces that stored palette. Bit 2 of the object attribute forces one palette onto every piece:
+
+```
+$E69B  BD 58 03  LDA $0358,X     ; file 0x01E6AB, bullet index, object slot + $0A
+$E69E  29 FC     AND #$FC
+$E6A0  09 04     ORA #$04        ; file 0x01E6B1. Was $06. Bit 2 still forces the palette
+$E6A3  9D 58 03  STA $0358,X
+```
+
+`$06` there is a different byte from player 2's `$A54E`. The bullet frames are metasprite ids `$35`–`$3A` (lists at `$E75C`). `$04` in that same `ORA` keeps the force bit and selects palette 00. Frames `$38` and `$3A` are the same bullet, so they follow it too.
+
+
+Pending (My own notes):
+
+[4:35 PM, 12/15/2026] Gus: First boss bullets = blue
+[4:39 PM, 12/15/2026] Gus: Fire (F) balls = blue
+[4:40 PM, 12/15/2026] Gus: Alien queen fire balls = blue
+[4:46 PM, 12/15/2026] Gus: 3-color enemy has gray, red and purple (guy with big turret/shield)
+[4:47 PM, 12/15/2026] Gus: Laser weapon (L) is blue
+[4:49 PM, 12/15/2026] Gus: Gordea has wrong colors.
+[4:50 PM, 12/15/2026] Gus: Stage 7 wheeled cart has wrong-ish color
+[4:55 PM, 12/15/2026] Gus: Explosions at the Helicopter scene are green.
