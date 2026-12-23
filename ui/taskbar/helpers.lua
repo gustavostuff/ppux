@@ -7,6 +7,28 @@ M.STATUS_MAX_CHARS = 120
 M.STATUS_TRUNCATION_SUFFIX = "..."
 M.CONTROL_GAP = 6
 
+-- Empty taskbar slot: 13x11, #363636, 2px corners.
+M.TASKBAR_SLOT_W = 13
+M.TASKBAR_SLOT_H = 11
+M.TASKBAR_MODE_SLOT_W = 27
+M.TASKBAR_MODE_SLOT_H = 11
+M.TASKBAR_SLOT_RADIUS = 2
+M.TASKBAR_SLOT_COLOR = { 0x36 / 255, 0x36 / 255, 0x36 / 255 }
+
+function M.drawTaskbarSlot(cellX, cellY, cellW, cellH, slotW, slotH)
+  local x = tonumber(cellX) or 0
+  local y = tonumber(cellY) or 0
+  local w = tonumber(cellW) or 0
+  local h = tonumber(cellH) or 0
+  slotW = tonumber(slotW) or M.TASKBAR_SLOT_W
+  slotH = tonumber(slotH) or M.TASKBAR_SLOT_H
+  local sx = math.floor(x + (w - slotW) / 2)
+  local sy = math.floor(y + (h - slotH) / 2)
+  local c = M.TASKBAR_SLOT_COLOR
+  love.graphics.setColor(c[1], c[2], c[3], 1)
+  love.graphics.rectangle("fill", sx, sy, slotW, slotH, M.TASKBAR_SLOT_RADIUS, M.TASKBAR_SLOT_RADIUS)
+end
+
 local TASKBAR_KIND_SORT_RANK = {
   chr = 1,
   rom_window = 1,
@@ -21,6 +43,23 @@ local TASKBAR_KIND_SORT_RANK = {
   pattern_table = 9,
   sketch_canvas = 10,
   generic = 12,
+}
+
+-- One taskbar slot per window kind. Twelve kinds can appear; `generic` is only
+-- added when a window does not match one of these.
+M.TASKBAR_KIND_SLOT_ORDER = {
+  "chr",
+  "rom_window",
+  "animated_sprite",
+  "oam_animated",
+  "animated_tile",
+  "static_sprite",
+  "static_tile",
+  "ppu_frame",
+  "palette",
+  "rom_palette",
+  "pattern_table",
+  "sketch_canvas",
 }
 
 function M.pointInRect(px, py, x, y, w, h)

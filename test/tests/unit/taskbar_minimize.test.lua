@@ -97,7 +97,7 @@ describe("taskbar.lua - minimized windows strip", function()
     -- Window taskbar button exists before minimizing.
     taskbar:updateLayout(320, 240)
     expect(#taskbar.minimizedWindows).toBe(1)
-    expect(#taskbar.buttons).toBe(4) -- Menu + 2 scroll placeholders + taskbar button
+    expect(#taskbar.buttons).toBe(15) -- Menu + 2 scroll placeholders + 12 kind slots
     expect(countScrollButtons(taskbar)).toBe(2)
 
     local minimized = wm:minimizeWindow(win)
@@ -108,7 +108,7 @@ describe("taskbar.lua - minimized windows strip", function()
     taskbar:updateLayout(320, 240)
 
     expect(#taskbar.minimizedWindows).toBe(1)
-    expect(#taskbar.buttons).toBe(4) -- Menu + 2 scroll placeholders + minimized button
+    expect(#taskbar.buttons).toBe(15) -- Menu + 2 scroll placeholders + 12 kind slots
     expect(countScrollButtons(taskbar)).toBe(2)
 
     local minis = minimizedToolbarButtons(taskbar)
@@ -125,7 +125,7 @@ describe("taskbar.lua - minimized windows strip", function()
     expect(win._minimized).toBeFalsy()
     expect(win._collapsed).toBeTruthy()
     expect(#taskbar.minimizedWindows).toBe(1)
-    expect(#taskbar.buttons).toBe(4) -- Menu + 2 scroll placeholders + taskbar button
+    expect(#taskbar.buttons).toBe(15) -- Menu + 2 scroll placeholders + 12 kind slots
     expect(countScrollButtons(taskbar)).toBe(2)
     expect(wm:getFocus()).toBe(win)
   end)
@@ -204,15 +204,15 @@ describe("taskbar.lua - minimized windows strip", function()
     wm.taskbar = taskbar
     taskbar:updateLayout(320, 240)
 
-    local w1 = { title = "Alpha", _closed = false, _minimized = false, _collapsed = false }
-    local w2 = { title = "Beta", _closed = false, _minimized = false, _collapsed = true }
+    local w1 = { title = "Alpha", kind = "palette", _closed = false, _minimized = false, _collapsed = false }
+    local w2 = { title = "Beta", kind = "chr", _closed = false, _minimized = false, _collapsed = true }
     wm:add(w1)
     wm:add(w2)
     wm:setFocus(w2)
 
     taskbar:updateLayout(320, 240)
     expect(#taskbar.minimizedWindows).toBe(2)
-    expect(#taskbar.buttons).toBe(5) -- Menu + 2 scroll placeholders + 2 taskbar buttons
+    expect(#taskbar.buttons).toBe(15) -- Menu + 2 scroll placeholders + 12 kind slots
     expect(countScrollButtons(taskbar)).toBe(2)
 
     expect(wm:minimizeAll()).toBeTruthy()
@@ -222,14 +222,14 @@ describe("taskbar.lua - minimized windows strip", function()
     expect(w2._minimized).toBeTruthy()
     expect(w2._collapsed).toBeTruthy()
     expect(#taskbar.minimizedWindows).toBe(2)
-    expect(#taskbar.buttons).toBe(5) -- Menu + 2 scroll placeholders + 2 minimized buttons
+    expect(#taskbar.buttons).toBe(15) -- Menu + 2 scroll placeholders + 12 kind slots
     expect(countScrollButtons(taskbar)).toBe(2)
     local minis = minimizedToolbarButtons(taskbar)
     expect(#minis).toBe(2)
     expect(minis[1].text).toBeNil()
     expect(minis[2].text).toBeNil()
-    expect(minis[1].minimizedWindow).toBe(w1)
-    expect(minis[2].minimizedWindow).toBe(w2)
+    expect(minis[1].minimizedWindow).toBe(w2)
+    expect(minis[2].minimizedWindow).toBe(w1)
   end)
 
   it("maximizes all windows by restoring minimized state while preserving collapse", function()
@@ -246,11 +246,11 @@ describe("taskbar.lua - minimized windows strip", function()
     taskbar:updateLayout(320, 240)
 
     local wins = {
-      { title = "Alpha", _closed = false, _minimized = false, _collapsed = true },
-      { title = "Beta", _closed = false, _minimized = false, _collapsed = false },
-      { title = "Gamma", _closed = false, _minimized = false, _collapsed = true },
-      { title = "Delta", _closed = false, _minimized = false, _collapsed = false },
-      { title = "Epsilon", _closed = false, _minimized = false, _collapsed = false },
+      { title = "Alpha", kind = "palette", _closed = false, _minimized = false, _collapsed = true },
+      { title = "Beta", kind = "chr", _closed = false, _minimized = false, _collapsed = false },
+      { title = "Gamma", kind = "ppu_frame", _closed = false, _minimized = false, _collapsed = true },
+      { title = "Delta", kind = "pattern_table", _closed = false, _minimized = false, _collapsed = false },
+      { title = "Epsilon", kind = "sketch_canvas", _closed = false, _minimized = false, _collapsed = false },
     }
     for _, w in ipairs(wins) do
       wm:add(w)
@@ -269,7 +269,7 @@ describe("taskbar.lua - minimized windows strip", function()
     expect(wins[2]._collapsed).toBeFalsy()
     expect(wins[3]._collapsed).toBeTruthy()
     expect(#taskbar.minimizedWindows).toBe(5)
-    expect(#taskbar.buttons).toBe(8) -- Menu + 2 scroll placeholders + 5 taskbar buttons
+    expect(#taskbar.buttons).toBe(15) -- Menu + 2 scroll placeholders + 12 kind slots
     expect(countScrollButtons(taskbar)).toBe(2)
   end)
 
@@ -352,7 +352,7 @@ describe("taskbar.lua - minimized windows strip", function()
     })
   end)
 
-  it("dragging a minimized button over another reorders the minimized strip", function()
+  it("keeps kind slots in place when a minimized button is dragged", function()
     local wm = WM.new()
     local app = {
       wm = wm,
@@ -377,9 +377,10 @@ describe("taskbar.lua - minimized windows strip", function()
     taskbar:updateLayout(320, 240)
 
     local minis = minimizedToolbarButtons(taskbar)
-    expect(minis[1].minimizedWindow).toBe(wins[1]) -- insertion order before drag
-    expect(minis[2].minimizedWindow).toBe(wins[2])
-    expect(minis[3].minimizedWindow).toBe(wins[3])
+    -- Kind slots stay in kind order: animation, static tiles, palette.
+    expect(minis[1].minimizedWindow).toBe(wins[3])
+    expect(minis[2].minimizedWindow).toBe(wins[1])
+    expect(minis[3].minimizedWindow).toBe(wins[2])
 
     local dragged = minis[1]
     local target = minis[3]
@@ -393,11 +394,11 @@ describe("taskbar.lua - minimized windows strip", function()
     expect(taskbar:mousereleased(tx, ty, 1)).toBeTruthy()
 
     minis = minimizedToolbarButtons(taskbar)
-    expect(minis[1].minimizedWindow).toBe(wins[2])
-    expect(minis[2].minimizedWindow).toBe(wins[3])
-    expect(minis[3].minimizedWindow).toBe(wins[1])
-    -- Drag reorder should not restore the dragged window.
-    expect(wins[1]._minimized).toBeTruthy()
+    expect(minis[1].minimizedWindow).toBe(wins[3])
+    expect(minis[2].minimizedWindow).toBe(wins[1])
+    expect(minis[3].minimizedWindow).toBe(wins[2])
+    -- Drag should not restore the dragged window, and kind slots keep their order.
+    expect(wins[3]._minimized).toBeTruthy()
   end)
 
   it("marks the focused window button as focused for full-opacity content", function()
@@ -497,7 +498,7 @@ describe("taskbar.lua - minimized windows strip", function()
     expect(taskbar:isInteractiveAt(hoverX, hoverY)).toBe(true)
   end)
 
-  it("hides the Tile/Edit indicator when no project is loaded", function()
+  it("keeps an inactive mode slot when no project is loaded", function()
     local wm = WM.new()
     local app = {
       wm = wm,
@@ -506,7 +507,6 @@ describe("taskbar.lua - minimized windows strip", function()
         getWidth = function() return 320 end,
         getHeight = function() return 240 end,
       },
-      groupTaskbarByKind = true,
       hasLoadedROM = function() return false end,
     }
     local taskbar = Taskbar.new(app, { h = 15 })
@@ -553,10 +553,30 @@ describe("taskbar.lua - minimized windows strip", function()
     end
     expect(paintedBadge).toBe(false)
     local last = taskbar.buttons[#taskbar.buttons]
-    expect(math.floor(last.x + last.w)).toBe(math.floor(taskbar.x + taskbar.w))
+    local modeSlotW = 27
+    local rightPad = taskbar:_modeIndicatorRightPad()
+    expect(math.floor(last.x + last.w)).toBe(math.floor(taskbar.x + taskbar.w - modeSlotW - rightPad - 1))
     local hiddenW = taskbar.w
 
-    local clickX = taskbar.x + taskbar.w - 1
+    local slotLeft = math.floor(taskbar.x + taskbar.w - rightPad - modeSlotW)
+    local slotX = slotLeft + math.floor(modeSlotW / 2)
+    local slotY = math.floor(taskbar.y + taskbar.h / 2)
+    local sr, sg, sb = img:getPixel(slotX, slotY)
+    local expected = 0x36 / 255
+    expect(math.abs(sr - expected) < 0.02).toBe(true)
+    expect(math.abs(sg - expected) < 0.02).toBe(true)
+    expect(math.abs(sb - expected) < 0.02).toBe(true)
+    local painted = 0
+    for px = slotLeft, slotLeft + modeSlotW - 1 do
+      local r, g, b = img:getPixel(px, slotY)
+      if math.abs(r - expected) < 0.02 and math.abs(g - expected) < 0.02 and math.abs(b - expected) < 0.02 then
+        painted = painted + 1
+      end
+    end
+    expect(painted).toBe(modeSlotW)
+    expect(taskbar:isInteractiveAt(slotX, hoverY)).toBe(false)
+
+    local clickX = slotX
     expect(taskbar:mousepressed(clickX, hoverY, 1)).toBe(true)
     expect(taskbar:mousereleased(clickX, hoverY, 1)).toBe(true)
     expect(app.mode).toBe("tile")
@@ -564,8 +584,37 @@ describe("taskbar.lua - minimized windows strip", function()
     app.hasLoadedROM = function() return true end
     taskbar:updateLayout(320, 240)
     expect(taskbar:_modeIndicatorVisible()).toBe(true)
-    expect(taskbar.w > hiddenW).toBe(true)
+    expect(taskbar.w).toBe(hiddenW)
     expect(taskbar:_modeIndicatorContains(taskbar.x + taskbar.w - taskbar:_modeIndicatorRightPad() - 1, hoverY)).toBe(true)
+
+    local UiFont = require("ui.ui_font")
+    local previousFont = love.graphics.getFont()
+    local appFont = UiFont.load(16)
+    if appFont then
+      love.graphics.setFont(appFont)
+    end
+    local loadedCanvas = love.graphics.newCanvas(320, 240)
+    love.graphics.push("all")
+    local loadedDrew, loadedErr = pcall(function()
+      love.graphics.setCanvas({ loadedCanvas, depthstencil = true })
+      love.graphics.origin()
+      love.graphics.clear(0, 0, 0, 0)
+      taskbar:draw()
+    end)
+    love.graphics.setStencilTest()
+    love.graphics.setCanvas()
+    love.graphics.pop()
+    if previousFont then
+      love.graphics.setFont(previousFont)
+    end
+    if not loadedDrew then
+      error(loadedErr, 0)
+    end
+    local loadedImg = loadedCanvas:newImageData()
+    local tileR, tileG, tileB = loadedImg:getPixel(slotLeft + 2, slotY)
+    expect(tileR < 0.05).toBe(true)
+    expect(tileG > 0.4).toBe(true)
+    expect(tileB < 0.05).toBe(true)
   end)
 
   it("sorts minimized windows by the defined visual kind order", function()
@@ -768,7 +817,6 @@ describe("taskbar.lua - minimized windows strip", function()
         getWidth = function() return 320 end,
         getHeight = function() return 240 end,
       },
-      groupTaskbarByKind = true,
     }
     local taskbar = Taskbar.new(app, { h = 15 })
     wm.taskbar = taskbar
@@ -847,7 +895,6 @@ describe("taskbar.lua - minimized windows strip", function()
         getWidth = function() return 320 end,
         getHeight = function() return 240 end,
       },
-      groupTaskbarByKind = true,
       hideAppContextMenus = function() end,
       showKindGroupContextMenu = function(_, windows)
         shownGroup = windows
@@ -958,7 +1005,6 @@ describe("taskbar.lua - minimized windows strip", function()
         getWidth = function() return 320 end,
         getHeight = function() return 240 end,
       },
-      groupTaskbarByKind = true,
     }
     local taskbar = Taskbar.new(app, { h = 15 })
     wm.taskbar = taskbar
@@ -1007,7 +1053,7 @@ describe("taskbar.lua - minimized windows strip", function()
     expect(darkFlags[2]).toBe(false)
   end)
 
-  it("shrinks and centers the taskbar when windows are grouped by kind", function()
+  it("shrinks and centers the taskbar", function()
     local wm = WM.new()
     local app = {
       wm = wm,
@@ -1016,7 +1062,6 @@ describe("taskbar.lua - minimized windows strip", function()
         getWidth = function() return 320 end,
         getHeight = function() return 240 end,
       },
-      groupTaskbarByKind = true,
       hasLoadedROM = function() return true end,
     }
     local taskbar = Taskbar.new(app, { h = 15 })
@@ -1039,6 +1084,15 @@ describe("taskbar.lua - minimized windows strip", function()
     expect(taskbar:contains(taskbar.x + 1, taskbar.y + 1)).toBe(true)
 
     expect(taskbar.menuButton.x).toBe(taskbar.x + taskbar.paddingX)
+    local firstSlot = nil
+    for _, button in ipairs(taskbar.buttons) do
+      if button.isKindSlotPlaceholder == true or button.isMinimizedWindowButton == true then
+        firstSlot = button
+        break
+      end
+    end
+    expect(firstSlot).toBeTruthy()
+    expect(firstSlot.x).toBe(taskbar.menuButton.x + taskbar.menuButton.w + 1)
     local last = taskbar.buttons[#taskbar.buttons]
     expect(last.x > taskbar.menuButton.x).toBe(true)
 
@@ -1050,20 +1104,19 @@ describe("taskbar.lua - minimized windows strip", function()
         break
       end
     end
-    expect(modeLeft).toBe(math.floor(last.x + last.w + taskbar.spacing))
+    expect(modeLeft).toBe(math.floor(last.x + last.w + taskbar.spacing + 1))
     expect(taskbar:_modeIndicatorContains(taskbar.x + taskbar.w - taskbar:_modeIndicatorRightPad() - 1, hoverY)).toBe(true)
 
     taskbar:updateLayout(20, 240)
     expect(taskbar.x).toBe(0)
     expect(taskbar.w).toBe(20)
 
-    app.groupTaskbarByKind = false
     taskbar:updateLayout(320, 240)
-    expect(taskbar.x).toBe(0)
-    expect(taskbar.w).toBe(320)
+    expect(taskbar.w).toBe(taskbar:_groupedTaskbarContentWidth())
+    expect(taskbar.x).toBe(math.floor((320 - taskbar.w) / 2))
   end)
 
-  it("rounds only the grouped taskbar's top corners using the title bar radius", function()
+  it("rounds only the taskbar's top corners using the title bar radius", function()
     local wm = WM.new()
     local app = {
       wm = wm,
@@ -1072,7 +1125,6 @@ describe("taskbar.lua - minimized windows strip", function()
         getWidth = function() return 320 end,
         getHeight = function() return 240 end,
       },
-      groupTaskbarByKind = true,
     }
     local taskbar = Taskbar.new(app, { h = 15 })
     wm.taskbar = taskbar
@@ -1121,16 +1173,11 @@ describe("taskbar.lua - minimized windows strip", function()
     expect(bottomRightA > 0).toBe(true)
     expect(topMidA > 0).toBe(true)
 
-    app.groupTaskbarByKind = false
     taskbar:updateLayout(320, 240)
-    expect(taskbar:_groupedCornerRadius()).toBe(0)
-    expect(taskbar:contains(0, taskbar.y)).toBe(true)
-    img = drawToImage()
-    local _, _, _, sharpA = img:getPixel(0, math.floor(taskbar.y))
-    expect(sharpA > 0).toBe(true)
+    expect(taskbar:_groupedCornerRadius()).toBe(2)
   end)
 
-  it("casts the grouped taskbar shadow on the centered strip", function()
+  it("casts the taskbar shadow on the centered strip", function()
     local AppCoreController = require("controllers.app.core_controller")
     local canvas = love.graphics.newCanvas(320, 240)
     local wm = WM.new()
@@ -1141,15 +1188,11 @@ describe("taskbar.lua - minimized windows strip", function()
       windowShadowStrength = 1,
       windowShadowBlur = 0,
       themeMode = "dark",
-      groupTaskbarByKind = true,
     }, AppCoreController)
     local taskbar = Taskbar.new(app, { h = 20 })
     wm.taskbar = taskbar
     app.taskbar = taskbar
-    taskbar.x = 100
-    taskbar.y = 220
-    taskbar.w = 80
-    taskbar.h = 20
+    taskbar:updateLayout(320, 240)
 
     local function shadowAlphaAt(px, py)
       love.graphics.push("all")
@@ -1172,17 +1215,16 @@ describe("taskbar.lua - minimized windows strip", function()
       return a
     end
 
-    expect(shadowAlphaAt(142, 232) > 0.05).toBe(true)
-    expect(shadowAlphaAt(40, 232) < 0.02).toBe(true)
-    expect(shadowAlphaAt(220, 232) < 0.02).toBe(true)
-
-    app.groupTaskbarByKind = false
-    taskbar.x = 0
-    taskbar.w = 320
-    expect(shadowAlphaAt(40, 232) > 0.05).toBe(true)
+    local midX = math.floor(taskbar.x + taskbar.w / 2)
+    local midY = math.floor(taskbar.y + taskbar.h / 2)
+    expect(taskbar.x > 0).toBe(true)
+    expect(taskbar.x + taskbar.w < 320).toBe(true)
+    expect(shadowAlphaAt(midX, midY) > 0.05).toBe(true)
+    expect(shadowAlphaAt(math.max(0, math.floor(taskbar.x) - 8), midY) < 0.02).toBe(true)
+    expect(shadowAlphaAt(math.min(319, math.floor(taskbar.x + taskbar.w) + 8), midY) < 0.02).toBe(true)
   end)
 
-  it("places the main menu and its submenu on the canvas in grouped mode", function()
+  it("places the main menu and its submenu on the canvas", function()
     local wm = WM.new()
     local canvasW, canvasH = 640, 360
     local app = {
@@ -1191,7 +1233,6 @@ describe("taskbar.lua - minimized windows strip", function()
         getWidth = function() return canvasW end,
         getHeight = function() return canvasH end,
       },
-      groupTaskbarByKind = true,
       hasLoadedROM = function() return true end,
     }
     local taskbar = Taskbar.new(app, { h = 15 })
@@ -1229,5 +1270,86 @@ describe("taskbar.lua - minimized windows strip", function()
     expect(child.x + child.w <= canvasW - gap).toBe(true)
     expect(child.y >= gap).toBe(true)
     expect(child.y + child.h <= canvasH - gap).toBe(true)
+  end)
+
+  it("keeps one slot per window kind and paints empty slots as placeholders", function()
+    local Helpers = require("ui.taskbar.helpers")
+    local wm = WM.new()
+    local app = {
+      wm = wm,
+      canvas = {
+        getWidth = function() return 320 end,
+        getHeight = function() return 240 end,
+      },
+    }
+    local taskbar = Taskbar.new(app, { h = 15 })
+    wm.taskbar = taskbar
+    taskbar:updateLayout(320, 240)
+
+    expect(#Helpers.TASKBAR_KIND_SLOT_ORDER).toBe(12)
+    expect(#taskbar._kindGroups).toBe(12)
+
+    local placeholders = {}
+    for _, button in ipairs(taskbar.buttons) do
+      if button.isKindSlotPlaceholder == true then
+        placeholders[#placeholders + 1] = button
+      end
+    end
+    expect(#placeholders).toBe(12)
+    expect(placeholders[1].kindSlotKey).toBe("chr")
+    expect(placeholders[9].kindSlotKey).toBe("palette")
+
+    local palette = { title = "Palette", kind = "palette", _closed = false, _minimized = false }
+    wm:add(palette)
+    taskbar:updateLayout(320, 240)
+
+    expect(#taskbar._kindGroups).toBe(12)
+    expect(taskbar._kindGroups[9].key).toBe("palette")
+    expect(taskbar._kindGroups[9].windows[1]).toBe(palette)
+    expect(buttonForWindow(taskbar, palette)).toBeTruthy()
+
+    placeholders = {}
+    for _, button in ipairs(taskbar.buttons) do
+      if button.isKindSlotPlaceholder == true then
+        placeholders[#placeholders + 1] = button
+      end
+    end
+    expect(#placeholders).toBe(11)
+
+    local empty = placeholders[1]
+    expect(empty.kindSlotKey).toBe("chr")
+    expect(taskbar:getButtonAt(empty.x + 1, empty.y + 1)).toBeNil()
+
+    local canvas = love.graphics.newCanvas(320, 240)
+    love.graphics.push("all")
+    local ok, err = pcall(function()
+      love.graphics.setCanvas({ canvas, depthstencil = true })
+      love.graphics.origin()
+      love.graphics.clear(0, 0, 0, 0)
+      taskbar:draw()
+    end)
+    love.graphics.setStencilTest()
+    love.graphics.setCanvas()
+    love.graphics.pop()
+    if not ok then
+      error(err, 0)
+    end
+
+    local img = canvas:newImageData()
+    local px = math.floor(empty.x + empty.w / 2)
+    local py = math.floor(empty.y + empty.h / 2)
+    local r, g, b, a = img:getPixel(px, py)
+    local expected = 0x36 / 255
+    expect(math.abs(r - expected) < 0.02).toBe(true)
+    expect(math.abs(g - expected) < 0.02).toBe(true)
+    expect(math.abs(b - expected) < 0.02).toBe(true)
+    expect(a > 0.9).toBe(true)
+
+    local mystery = { title = "Other", kind = "mystery", _closed = false, _minimized = false }
+    wm:add(mystery)
+    taskbar:updateLayout(320, 240)
+    expect(#taskbar._kindGroups).toBe(13)
+    expect(taskbar._kindGroups[13].key).toBe("generic")
+    expect(#taskbar.buttons).toBe(16)
   end)
 end)

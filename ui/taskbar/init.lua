@@ -15,9 +15,15 @@ Taskbar.__index = Taskbar
 
 local DEFAULT_CANVAS_W = 640
 local DEFAULT_CANVAS_H = 360
+local TASKBAR_MENU_GAP = 1
+local TASKBAR_MODE_GAP = 1
 
 -- Window:drawHeader rounds the title bar with this radius.
 local TITLE_BAR_CORNER_RADIUS = 2
+
+local function drawKindSlotPlaceholder(button)
+  Helpers.drawTaskbarSlot(button and button.x, button and button.y, button and button.w, button and button.h)
+end
 
 local function fillTopRoundedRect(x, y, w, h, radius)
   local r = math.min(tonumber(radius) or 0, math.floor(math.min(w, h) / 2))
@@ -162,15 +168,15 @@ function Taskbar:_groupedTaskbarContentWidth()
       width = width + spacing
     end
   end
-  local showMode = self._modeIndicatorVisible and self:_modeIndicatorVisible()
-  if showMode then
-    if #buttons > 0 then
-      width = width + spacing
-    end
-    local modeW = self._modeIndicatorWidth and self:_modeIndicatorWidth() or 0
-    local rightPad = self._modeIndicatorRightPad and self:_modeIndicatorRightPad() or 0
-    width = width + modeW + rightPad
+  if #buttons > 0 then
+    width = width + spacing
   end
+  if self.menuButton then
+    width = width + TASKBAR_MENU_GAP
+  end
+  local modeW = self._modeIndicatorWidth and self:_modeIndicatorWidth() or 0
+  local rightPad = self._modeIndicatorRightPad and self:_modeIndicatorRightPad() or 0
+  width = width + TASKBAR_MODE_GAP + modeW + rightPad
   return width
 end
 
@@ -200,12 +206,10 @@ function Taskbar:updateLayout(canvasW, canvasH)
 
   self:_buildVisibleToolbarButtons()
 
-  if self._isTaskbarGroupedByKind and self:_isTaskbarGroupedByKind() then
-    local contentW = self:_groupedTaskbarContentWidth()
-    if contentW > 0 and contentW < resolvedW then
-      self.w = contentW
-      self.x = math.floor((resolvedW - contentW) / 2)
-    end
+  local contentW = self:_groupedTaskbarContentWidth()
+  if contentW > 0 and contentW < resolvedW then
+    self.w = contentW
+    self.x = math.floor((resolvedW - contentW) / 2)
   end
 
   for _, btn in pairs(self.minimizedButtonsByWindow or {}) do
@@ -222,38 +226,25 @@ function Taskbar:updateLayout(canvasW, canvasH)
 
   for _, button in ipairs(self.buttons) do
     local isMinimizedButton = (button.isMinimizedWindowButton == true)
-    local isIconOnly = (button.icon ~= nil) and (button.text == nil)
-    local buttonW = buttonSize
-    local buttonH = buttonSize
-    if isIconOnly then
-      if button._explicitW then
-        buttonW = button.w
-      elseif button.icon and button.icon.getWidth then
-        local mappedW = UiScale.mapStandardButtonSize(button.icon:getWidth())
-        buttonW = mappedW or button.icon:getWidth()
-      end
-      if button._explicitH then
-        buttonH = button.h
-      elseif button.icon and button.icon.getHeight then
-        local mappedH = UiScale.mapStandardButtonSize(button.icon:getHeight())
-        buttonH = mappedH or button.icon:getHeight()
-      end
-    elseif button.fitIconWidth and button.icon and button.icon.getWidth then
-      local iconW = UiScale.mapStandardButtonSize(button.icon:getWidth()) or button.icon:getWidth()
-      buttonW = math.max(buttonSize, iconW)
-    end
+    local buttonW, buttonH = self:_toolbarButtonDimensions(button, buttonSize)
     button:setSize(buttonW, buttonH)
     button:setPosition(x, y)
+    local isKindSlot = isMinimizedButton or button.isKindSlotPlaceholder == true
     if isMinimizedButton then
       button._linkAnchorX = x + buttonW * 0.5
       button._linkAnchorY = y + buttonH
       self.visibleMinimizedButtons[#self.visibleMinimizedButtons + 1] = button
+    end
+    if isKindSlot then
       if not self.minimizedStripX then
         self.minimizedStripX = x
       end
       self.minimizedStripW = (x + buttonW) - (self.minimizedStripX or x)
     end
     x = x + buttonW + self.spacing
+    if button == self.menuButton then
+      x = x + TASKBAR_MENU_GAP
+    end
   end
 
   self:_assignMinimizedLinkAnchorsOffStrip(buttonSize, y)
@@ -277,11 +268,7 @@ function Taskbar:updateLayout(canvasW, canvasH)
     self.menuController:setPosition(panelX, panelY)
   end
 
-  if self._isTaskbarGroupedByKind and not self:_isTaskbarGroupedByKind() then
-    if self._hideKindGroupMenu then
-      self:_hideKindGroupMenu()
-    end
-  elseif self.kindGroupMenu and self.kindGroupMenu:isVisible() and self.kindGroupMenuButton then
+  if self.kindGroupMenu and self.kindGroupMenu:isVisible() and self.kindGroupMenuButton then
     local anchor = self.kindGroupMenuButton
     local stillVisible = false
     for _, button in ipairs(self.buttons) do
@@ -305,6 +292,14 @@ function Taskbar:_toolbarButtonDimensions(button, buttonSize)
   local buttonH = buttonSize
   if not button then
     return buttonW, buttonH
+  end
+  if button.isMinimizedScrollButton == true then
+    local scrollW = 0
+    if button.scrollEnabled == true then
+      scrollW = tonumber(Minimized.MINIMIZED_SCROLL_BUTTON_W) or 10
+    end
+    local scrollH = tonumber(button.h) or buttonSize
+    return scrollW, scrollH
   end
   local isIconOnly = (button.icon ~= nil) and (button.text == nil)
   if isIconOnly then
@@ -331,7 +326,7 @@ function Taskbar:_minimizedStripOriginX(buttonSize)
   local x = (tonumber(self.x) or 0) + (tonumber(self.paddingX) or 0)
   if self.menuButton then
     local mw = self:_toolbarButtonDimensions(self.menuButton, buttonSize)
-    x = x + mw + (tonumber(self.spacing) or 0)
+    x = x + mw + (tonumber(self.spacing) or 0) + TASKBAR_MENU_GAP
   end
   if self.showSortButtons and self.sortAlphaButton then
     local aw = self:_toolbarButtonDimensions(self.sortAlphaButton, buttonSize)
@@ -341,7 +336,7 @@ function Taskbar:_minimizedStripOriginX(buttonSize)
     local kw = self:_toolbarButtonDimensions(self.sortKindButton, buttonSize)
     x = x + kw + (tonumber(self.spacing) or 0)
   end
-  if #(self.minimizedWindows or {}) > 0 and self.minimizedScrollLeftButton then
+  if self.minimizedScrollLeftButton then
     local lw = self:_toolbarButtonDimensions(self.minimizedScrollLeftButton, buttonSize)
     x = x + lw + (tonumber(self.spacing) or 0)
   end
@@ -362,53 +357,38 @@ function Taskbar:_assignMinimizedLinkAnchorsOffStrip(buttonSize, stripY)
 
   local spacing = tonumber(self.spacing) or 0
   local x = self:_minimizedStripOriginX(buttonSize)
-  if self._isTaskbarGroupedByKind and self:_isTaskbarGroupedByKind() then
-    for _, group in ipairs(self._kindGroups or {}) do
-      local windows = group.windows or {}
-      local btn = nil
-      if #windows >= 2 then
-        btn = self.kindGroupButtonsByKey and self.kindGroupButtonsByKey[group.key] or nil
+  for _, group in ipairs(self._kindGroups or {}) do
+    local windows = group.windows or {}
+    local btn = nil
+    if #windows >= 2 then
+      btn = self.kindGroupButtonsByKey and self.kindGroupButtonsByKey[group.key] or nil
+    elseif #windows == 1 then
+      local win = windows[1]
+      btn = win and self.minimizedButtonsByWindow and self.minimizedButtonsByWindow[win] or nil
+    else
+      btn = self.kindSlotButtonsByKey and self.kindSlotButtonsByKey[group.key] or nil
+    end
+    if btn then
+      local bw, bh = self:_toolbarButtonDimensions(btn, buttonSize)
+      if #windows == 0 then
+        x = x + bw + spacing
+      elseif type(btn._linkAnchorX) == "number" and type(btn._linkAnchorY) == "number" then
+        x = btn._linkAnchorX + bw * 0.5 + spacing
       else
-        local win = windows[1]
-        btn = win and self.minimizedButtonsByWindow and self.minimizedButtonsByWindow[win] or nil
+        btn._linkAnchorX = x + bw * 0.5
+        btn._linkAnchorY = stripY + bh
+        x = x + bw + spacing
       end
-      if btn then
-        local bw, bh = self:_toolbarButtonDimensions(btn, buttonSize)
-        if type(btn._linkAnchorX) == "number" and type(btn._linkAnchorY) == "number" then
-          x = btn._linkAnchorX + bw * 0.5 + spacing
-        else
-          btn._linkAnchorX = x + bw * 0.5
-          btn._linkAnchorY = stripY + bh
-          x = x + bw + spacing
-        end
-        if #windows >= 2 then
-          for _, win in ipairs(windows) do
-            local windowButton = self.minimizedButtonsByWindow and self.minimizedButtonsByWindow[win]
-            if windowButton then
-              windowButton._linkAnchorX = btn._linkAnchorX
-              windowButton._linkAnchorY = btn._linkAnchorY
-            end
+      if #windows >= 2 then
+        for _, win in ipairs(windows) do
+          local windowButton = self.minimizedButtonsByWindow and self.minimizedButtonsByWindow[win]
+          if windowButton then
+            windowButton._linkAnchorX = btn._linkAnchorX
+            windowButton._linkAnchorY = btn._linkAnchorY
           end
         end
       end
     end
-    return
-  end
-  for idx = 1, #list do
-    local win = list[idx]
-    local btn = win and self.minimizedButtonsByWindow and self.minimizedButtonsByWindow[win]
-    if not btn then
-      goto continue_idx
-    end
-    local bw, bh = self:_toolbarButtonDimensions(btn, buttonSize)
-    if type(btn._linkAnchorX) == "number" and type(btn._linkAnchorY) == "number" then
-      x = btn._linkAnchorX + bw * 0.5 + spacing
-    else
-      btn._linkAnchorX = x + bw * 0.5
-      btn._linkAnchorY = stripY + bh
-      x = x + bw + spacing
-    end
-    ::continue_idx::
   end
 end
 
@@ -518,10 +498,7 @@ function Taskbar:_toggleKindGroupMenu(btn)
 end
 
 function Taskbar:_groupedCornerRadius()
-  if self._isTaskbarGroupedByKind and self:_isTaskbarGroupedByKind() then
-    return TITLE_BAR_CORNER_RADIUS
-  end
-  return 0
+  return TITLE_BAR_CORNER_RADIUS
 end
 
 function Taskbar:contains(px, py)
@@ -542,6 +519,9 @@ end
 
 function Taskbar:getButtonAt(px, py)
   for _, button in ipairs(self.buttons) do
+    if button.isKindSlotPlaceholder == true then
+      goto continue
+    end
     if button.isMinimizedScrollButton and button.scrollEnabled == false then
       goto continue
     end
@@ -766,12 +746,18 @@ function Taskbar:draw(eventText)
   local blinkLuminance = windowIconBackdropLuminance()
   local focusedWin = self.app and self.app.wm and self.app.wm.getFocus and self.app.wm:getFocus() or nil
   for _, b in ipairs(self.buttons) do
-    local hot = b.enabled ~= false and (b.hovered or b.pressed)
-    b.contentColor = hot and colors:chromeTextIconsColorFocused() or colors:chromeTextIconsColorNonFocused()
-    b.literalContentColor = true
-    b.iconRespectTheme = false
-    drawWindowIconBlinkBackdrop(b, blinkLuminance, focusedWin)
-    b:draw()
+    if (tonumber(b.w) or 0) > 0 then
+      if b.isKindSlotPlaceholder == true then
+        drawKindSlotPlaceholder(b)
+      else
+        local hot = b.enabled ~= false and (b.hovered or b.pressed)
+        b.contentColor = hot and colors:chromeTextIconsColorFocused() or colors:chromeTextIconsColorNonFocused()
+        b.literalContentColor = true
+        b.iconRespectTheme = false
+        drawWindowIconBlinkBackdrop(b, blinkLuminance, focusedWin)
+        b:draw()
+      end
+    end
   end
 
   self:_drawModeIndicator()

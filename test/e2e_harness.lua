@@ -387,18 +387,15 @@ function E2EHarness:findTaskbarButton(query)
     if taskbar._modeIndicatorVisible and not taskbar:_modeIndicatorVisible() then
       return nil
     end
-    local font = love.graphics.getFont()
-    local mode = (self.app and self.app.mode == "edit") and "Edit" or "Tile"
-    local textW = (font and font:getWidth(mode)) or 0
-    local badgeW = math.max(24, textW + 12)
-    local rightPad = 2
-    local badgeX = math.floor((taskbar.x + taskbar.w) - rightPad - badgeW)
-    local padY = 2
+    local Helpers = require("ui.taskbar.helpers")
+    local slotW = Helpers.TASKBAR_MODE_SLOT_W
+    local slotH = Helpers.TASKBAR_MODE_SLOT_H
+    local rightPad = taskbar._modeIndicatorRightPad and taskbar:_modeIndicatorRightPad() or 0
     return {
-      x = badgeX,
-      y = taskbar.y + padY,
-      w = badgeW,
-      h = math.max(0, taskbar.h - padY * 2),
+      x = math.floor((taskbar.x + taskbar.w) - rightPad - slotW),
+      y = math.floor(taskbar.y + ((tonumber(taskbar.h) or 0) - slotH) / 2),
+      w = slotW,
+      h = slotH,
     }
   end
 

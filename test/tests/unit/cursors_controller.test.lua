@@ -1,6 +1,8 @@
 local CursorsController = require("controllers.input_support.cursors_controller")
 local ResolutionController = require("controllers.app.resolution_controller")
 local SpriteController = require("controllers.sprite.sprite_controller")
+local Taskbar = require("ui.taskbar")
+local WM = require("controllers.window.window_controller")
 
 describe("cursors_controller.lua", function()
   local originalLove
@@ -608,6 +610,71 @@ describe("cursors_controller.lua", function()
 
     ResolutionController.getScaledMouse = function()
       return { x = 50, y = MY }
+    end
+    CursorsController.applyModeCursor(app, "tile")
+    expect(setTo).toBe("arrow")
+  end)
+
+  it("keeps the arrow cursor over empty taskbar kind slots", function()
+    local setTo = nil
+    love.mouse.setCursor = function(cursor) setTo = cursor end
+
+    local wm = WM.new()
+    local app = {
+      wm = wm,
+      mode = "tile",
+      hardwareCursors = { arrow = "arrow", hand = "hand", unavailable = "unavailable" },
+      canvas = {
+        getWidth = function() return 320 end,
+        getHeight = function() return 240 end,
+      },
+    }
+    local taskbar = Taskbar.new(app, { h = 15 })
+    wm.taskbar = taskbar
+    app.taskbar = taskbar
+    taskbar:updateLayout(320, 240)
+
+    local empty = nil
+    for _, button in ipairs(taskbar.buttons) do
+      if button.isKindSlotPlaceholder == true then
+        empty = button
+        break
+      end
+    end
+    expect(empty).toBeTruthy()
+
+    ResolutionController.getScaledMouse = function()
+      return { x = empty.x + math.floor(empty.w / 2), y = empty.y + math.floor(empty.h / 2) }
+    end
+    CursorsController.applyModeCursor(app, "tile")
+    expect(setTo).toBe("arrow")
+  end)
+
+  it("keeps the arrow cursor over the inactive mode slot", function()
+    local setTo = nil
+    love.mouse.setCursor = function(cursor) setTo = cursor end
+
+    local wm = WM.new()
+    local app = {
+      wm = wm,
+      mode = "tile",
+      hardwareCursors = { arrow = "arrow", hand = "hand", unavailable = "unavailable" },
+      canvas = {
+        getWidth = function() return 320 end,
+        getHeight = function() return 240 end,
+      },
+      hasLoadedROM = function() return false end,
+    }
+    local taskbar = Taskbar.new(app, { h = 15 })
+    wm.taskbar = taskbar
+    app.taskbar = taskbar
+    taskbar:updateLayout(320, 240)
+
+    ResolutionController.getScaledMouse = function()
+      return {
+        x = taskbar.x + taskbar.w - taskbar:_modeIndicatorRightPad() - math.floor(27 / 2),
+        y = taskbar.y + math.floor(taskbar.h / 2),
+      }
     end
     CursorsController.applyModeCursor(app, "tile")
     expect(setTo).toBe("arrow")

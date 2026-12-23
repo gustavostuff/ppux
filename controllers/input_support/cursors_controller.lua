@@ -516,7 +516,7 @@ local function isHoveringDisabledUiAt(app, mx, my)
   end
   if taskbar and taskbar.buttons then
     for _, b in ipairs(taskbar.buttons) do
-      if b and b.enabled == false and b.contains and b:contains(mx, my) then
+      if b and b.isKindSlotPlaceholder ~= true and b.enabled == false and b.contains and b:contains(mx, my) then
         return true
       end
     end

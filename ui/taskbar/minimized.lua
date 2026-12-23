@@ -29,10 +29,7 @@ function M.install(Taskbar, Helpers)
   end
 
   local function stripEntryCount(self)
-    if self._isTaskbarGroupedByKind and self:_isTaskbarGroupedByKind() then
-      return #(self._kindGroups or {})
-    end
-    return #(self.minimizedWindows or {})
+    return #(self._kindGroups or {})
   end
 
   local function clampMinimizedScroll(self)
@@ -60,10 +57,6 @@ function M.install(Taskbar, Helpers)
       self:_triggerMinimizedScrollbarFade()
     end
     return changed
-  end
-
-  function Taskbar:_isTaskbarGroupedByKind()
-    return self.app and self.app.groupTaskbarByKind == true
   end
 
   function Taskbar:_activateTaskbarWindow(win)
@@ -129,22 +122,55 @@ function M.install(Taskbar, Helpers)
     return items, table.concat(signature, "\n")
   end
 
-  local function collectKindGroups(self)
+  local function collectKindGroupsByKey(self)
     local groupsByKey = {}
-    local order = {}
     for _, win in ipairs(self.minimizedWindows or {}) do
-      if win and not win._closed and win._groupHidden ~= true then
+      if win and not win._closed and win._groupHidden ~= true and win.kind ~= "crt_lens" then
         local key = Helpers.getTaskbarIconKeyForWindow(win) or "generic"
         local group = groupsByKey[key]
         if not group then
           group = { key = key, windows = {} }
           groupsByKey[key] = group
-          order[#order + 1] = group
         end
         group.windows[#group.windows + 1] = win
       end
     end
-    return order
+    return groupsByKey
+  end
+
+  -- Always one slot per known kind, in kind order. A generic slot is appended
+  -- only when a window does not match a known kind.
+  local function collectKindSlots(self)
+    local groupsByKey = collectKindGroupsByKey(self)
+    local slots = {}
+    for _, key in ipairs(Helpers.TASKBAR_KIND_SLOT_ORDER) do
+      local group = groupsByKey[key]
+      slots[#slots + 1] = {
+        key = key,
+        windows = group and group.windows or {},
+      }
+    end
+    if groupsByKey.generic then
+      slots[#slots + 1] = groupsByKey.generic
+    end
+    return slots
+  end
+
+  local function ensureKindSlotPlaceholder(self, key)
+    self.kindSlotButtonsByKey = self.kindSlotButtonsByKey or {}
+    local button = self.kindSlotButtonsByKey[key]
+    if not button then
+      local size = UiScale.buttonSize()
+      button = Helpers.newTaskbarButton({
+        w = size,
+        h = size,
+      })
+      button.isKindSlotPlaceholder = true
+      button.kindSlotKey = key
+      button.enabled = false
+      self.kindSlotButtonsByKey[key] = button
+    end
+    return button
   end
 
   local function applyStripButtonChrome(button, focused)
@@ -244,7 +270,7 @@ function M.install(Taskbar, Helpers)
     end
 
     for _, win in ipairs(wm:getWindows() or {}) do
-      if win and not win._closed and win._groupHidden ~= true then
+      if win and not win._closed and win._groupHidden ~= true and win.kind ~= "crt_lens" then
         if not present[win] then
           self.minimizedWindows[#self.minimizedWindows + 1] = win
           present[win] = true
@@ -479,11 +505,7 @@ function M.install(Taskbar, Helpers)
     end
 
     syncTaskbarWindowsFromWM(self)
-    if self:_isTaskbarGroupedByKind() then
-      self._kindGroups = collectKindGroups(self)
-    else
-      self._kindGroups = nil
-    end
+    self._kindGroups = collectKindSlots(self)
     clampMinimizedScroll(self)
     local stripCount = stripEntryCount(self)
     local showMinimizedStripControls = stripCount > 0
@@ -499,28 +521,19 @@ function M.install(Taskbar, Helpers)
 
     local startIndex = 1 + (self.minimizedScrollOffset or 0)
     local endIndex = math.min(stripCount, startIndex + M.MINIMIZED_VISIBLE_MAX - 1)
-    if self:_isTaskbarGroupedByKind() then
-      for i = startIndex, endIndex do
-        local group = self._kindGroups and self._kindGroups[i] or nil
-        local windows = group and group.windows or nil
-        if windows and windows[1] then
-          if #windows == 1 then
-            local btn = ensureTaskbarButtonForWindow(self, windows[1])
-            if btn then
-              buttons[#buttons + 1] = btn
-            end
-          else
-            buttons[#buttons + 1] = ensureKindGroupButton(self, group)
+    for i = startIndex, endIndex do
+      local group = self._kindGroups and self._kindGroups[i] or nil
+      local windows = group and group.windows or nil
+      if group and windows and #windows == 0 then
+        buttons[#buttons + 1] = ensureKindSlotPlaceholder(self, group.key)
+      elseif windows and windows[1] then
+        if #windows == 1 then
+          local btn = ensureTaskbarButtonForWindow(self, windows[1])
+          if btn then
+            buttons[#buttons + 1] = btn
           end
-        end
-      end
-    else
-      for i = startIndex, endIndex do
-        local win = self.minimizedWindows[i]
-        local btn = win and self.minimizedButtonsByWindow[win] or nil
-        if btn then
-          ensureTaskbarButtonForWindow(self, win)
-          buttons[#buttons + 1] = btn
+        else
+          buttons[#buttons + 1] = ensureKindGroupButton(self, group)
         end
       end
     end
@@ -556,13 +569,7 @@ function M.install(Taskbar, Helpers)
   end
 
   function Taskbar:_hasMinimizedOverflow()
-    local count
-    if self:_isTaskbarGroupedByKind() then
-      count = #(self._kindGroups or {})
-    else
-      count = #(self.minimizedWindows or {})
-    end
-    return count > M.MINIMIZED_VISIBLE_MAX
+    return #(self._kindGroups or {}) > M.MINIMIZED_VISIBLE_MAX
   end
 
   function Taskbar:_createTaskbarAnimatedIcon(sheet)
@@ -619,7 +626,7 @@ function M.install(Taskbar, Helpers)
   end
 
   function Taskbar:addMinimizedWindow(win)
-    if not win or win._closed then return false end
+    if not win or win._closed or win.kind == "crt_lens" then return false end
 
     pruneMinimizedWindows(self)
 
@@ -743,9 +750,7 @@ function M.install(Taskbar, Helpers)
     end
 
     pruneMinimizedWindows(self)
-    if self:_isTaskbarGroupedByKind() then
-      self._kindGroups = collectKindGroups(self)
-    end
+    self._kindGroups = collectKindSlots(self)
     if stripEntryCount(self) <= M.MINIMIZED_VISIBLE_MAX then
       return true
     end

@@ -1151,8 +1151,7 @@ local function runBlurredShadowMaskPass(app, maskDrawerFn)
   return true
 end
 
---- Grouped taskbar is a centered strip with square bottom corners. Its shadow must follow that
---- rect; the full-canvas bar is only the ungrouped silhouette.
+--- The taskbar is a centered strip with square bottom corners. Its shadow follows that rect.
 local function drawTaskbarShadowMask(app, shadowOx, shadowOy, cw, ch)
   local tb = app.taskbar
   local tbH = (tb and tonumber(tb.h)) or UiScale.taskbarHeight()
@@ -1160,9 +1159,8 @@ local function drawTaskbarShadowMask(app, shadowOx, shadowOy, cw, ch)
   if tbH <= 0 then
     return
   end
-  local grouped = tb and tb._isTaskbarGroupedByKind and tb:_isTaskbarGroupedByKind()
   local tbW = tb and tonumber(tb.w) or 0
-  if grouped and tbW > 0 then
+  if tbW > 0 then
     local L, T, W, H = pixelEnvelope(tb.x or 0, tb.y or (ch - tbH), tbW, tonumber(tb.h) or tbH)
     if W > 0 and H > 0 then
       drawHardShadowTopRoundedStripFill(L + shadowOx, T + shadowOy, W, H)
