@@ -1,5 +1,6 @@
 local chr = require("chr")
 local BankCanvasSupport = require("controllers.chr.bank_canvas_support")
+local BankViewController = require("controllers.chr.bank_view_controller")
 local ChrDuplicateSync = require("controllers.chr.duplicate_sync_controller")
 local GameArtController = require("controllers.game_art.game_art_controller")
 local MultiSelectController = require("controllers.input_support.multi_select_controller")
@@ -336,6 +337,28 @@ local function offsetSprite8x16Pixels(sprite, dx, dy, opts)
   return offsetPairSurface(sprite, topRef, botRef, dx, dy, opts)
 end
 
+local function copyOffsetState(sourceRef, targetRef)
+  if not (sourceRef and targetRef) then
+    return
+  end
+  if sourceRef._offsetStorage then
+    local storage = {}
+    for key, value in pairs(sourceRef._offsetStorage) do
+      storage[key] = value
+    end
+    targetRef._offsetStorage = storage
+    targetRef._offsetViewportX = sourceRef._offsetViewportX or 0
+    targetRef._offsetViewportY = sourceRef._offsetViewportY or 0
+  else
+    targetRef._offsetStorage = nil
+    targetRef._offsetViewportX = 0
+    targetRef._offsetViewportY = 0
+  end
+  if sourceRef._pixelOffset16State and targetRef ~= sourceRef then
+    targetRef._pixelOffset16State = nil
+  end
+end
+
 local function copyTileRefPixels(sourceRef, targetRef)
   if not (sourceRef and targetRef and sourceRef.pixels and targetRef.pixels) then
     return false
@@ -344,12 +367,28 @@ local function copyTileRefPixels(sourceRef, targetRef)
   for i = 1, 64 do
     targetRef.pixels[i] = sourceRef.pixels[i] or 0
   end
+  copyOffsetState(sourceRef, targetRef)
 
   if targetRef.refreshImage then
     targetRef:refreshImage()
   end
   writeTileRefPixelsToCHR(targetRef)
   return true
+end
+
+local function resolveSyncTileRef(state, tilesPool, target, fallbackRef, fallbackBank, fallbackIndex)
+  if not target then
+    return nil
+  end
+  local poolBank = tilesPool and tilesPool[target.bank]
+  local tRef = poolBank and poolBank[target.tileIndex] or nil
+  if not tRef and state then
+    tRef = BankViewController.getTileRef(state, target.bank, target.tileIndex)
+  end
+  if (not tRef) and fallbackRef and target.bank == fallbackBank and target.tileIndex == fallbackIndex then
+    tRef = fallbackRef
+  end
+  return tRef
 end
 
 local function offsetTileRefPairPixels(topRef, botRef, dx, dy, opts)
@@ -464,25 +503,26 @@ function M.handleKey(key, focus, ctx, utils)
       end
 
       if #targets > 0 then
-        for _, target in ipairs(targets) do
-          local poolBank = tilesPool[target.bank]
-          local tRef = poolBank and poolBank[target.tileIndex] or nil
-          if (not tRef) and target.bank == bankIdx and target.tileIndex == tileIdx then
-            tRef = tile
-          end
-          if tRef then
-            local snap = snapshotTilePixels64(tRef)
-            if offsetTileRefPixels(tRef, dx, dy, PIXEL_OFFSET_DEFAULTS) then
+        local snapSource = snapshotTilePixels64(tile)
+        tileChanged = offsetTileRefPixels(tile, dx, dy, PIXEL_OFFSET_DEFAULTS)
+        if tileChanged then
+          ensurePaintUndo()
+          success = true
+          recordTilePixelsDiff(tile, snapSource)
+          markChangedTileRef(tile, bankIdx, tileIdx)
+          for _, target in ipairs(targets) do
+            local tRef = resolveSyncTileRef(state, tilesPool, target, tile, bankIdx, tileIdx)
+            if tRef and tRef ~= tile then
+              local snapCopy = snapshotTilePixels64(tRef)
+              copyTileRefPixels(tile, tRef)
               ensurePaintUndo()
-              success = true
-              tileChanged = true
-              recordTilePixelsDiff(tRef, snap)
+              recordTilePixelsDiff(tRef, snapCopy)
               markChangedTileRef(tRef, target.bank, target.tileIndex)
             end
           end
-        end
-        if tileChanged and state then
-          ChrDuplicateSync.updateTiles(state, targets)
+          if state then
+            ChrDuplicateSync.updateTiles(state, targets)
+          end
         end
       else
         local snapSingle = snapshotTilePixels64(tile)
@@ -514,11 +554,7 @@ function M.handleKey(key, focus, ctx, utils)
         local propagated = false
         if #targets > 0 then
           for _, target in ipairs(targets) do
-            local poolBank = tilesPool[target.bank]
-            local tRef = poolBank and poolBank[target.tileIndex] or nil
-            if (not tRef) and target.bank == bankIdx and target.tileIndex == tileIdx then
-              tRef = tileRef
-            end
+            local tRef = resolveSyncTileRef(state, tilesPool, target, tileRef, bankIdx, tileIdx)
             if tRef then
               if tRef ~= tileRef then
                 local snapCopy = snapshotTilePixels64(tRef)
@@ -676,6 +712,28 @@ function M.handleKey(key, focus, ctx, utils)
               addChangedTarget(sprite.botRef._bankIndex, sprite.botRef.index)
               markChangedTileRef(sprite.topRef)
               markChangedTileRef(sprite.botRef)
+              local function propagateSpriteTile(tileRef)
+                if not tileRef then return end
+                local bankIdx = tileRef._bankIndex
+                local tileIdx = tileRef.index
+                if type(bankIdx) ~= "number" or type(tileIdx) ~= "number" then return end
+                local targets = ChrDuplicateSync.getSyncGroup(
+                  state, bankIdx, tileIdx, ChrDuplicateSync.isEnabledForWindow(app, focus)
+                )
+                for _, target in ipairs(targets) do
+                  local tRef = resolveSyncTileRef(state, tilesPool, target, tileRef, bankIdx, tileIdx)
+                  if tRef and tRef ~= tileRef then
+                    local snapCopy = snapshotTilePixels64(tRef)
+                    copyTileRefPixels(tileRef, tRef)
+                    ensurePaintUndo()
+                    recordTilePixelsDiff(tRef, snapCopy)
+                    addChangedTarget(target.bank, target.tileIndex)
+                    markChangedTileRef(tRef, target.bank, target.tileIndex)
+                  end
+                end
+              end
+              propagateSpriteTile(sprite.topRef)
+              propagateSpriteTile(sprite.botRef)
             end
           end
         end
@@ -697,8 +755,8 @@ function M.handleKey(key, focus, ctx, utils)
       if #targets > 0 then
         for _, target in ipairs(targets) do
           local keyId = string.format("%d:%d", target.bank, target.tileIndex)
-          local poolBank = tilesPool[target.bank]
-          local tRef = (poolBank and poolBank[target.tileIndex]) or fallbackRefs[keyId]
+          local tRef = resolveSyncTileRef(state, tilesPool, target, fallbackRefs[keyId], target.bank, target.tileIndex)
+            or fallbackRefs[keyId]
           if tRef then
             local snapSp = snapshotTilePixels64(tRef)
             if offsetTileRefPixels(tRef, dx, dy, PIXEL_OFFSET_DEFAULTS) then

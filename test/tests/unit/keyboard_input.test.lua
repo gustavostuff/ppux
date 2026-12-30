@@ -1867,6 +1867,70 @@ describe("keyboard_input.lua - alt+arrow pixel offset", function()
     expect(status).toBe("Offset pixels on 2 tiles right")
     expect(unsavedEvents[1]).toBe("pixel_edit")
   end)
+
+  it("syncs duplicate CHR tiles when offsetting pixels with alt+arrow", function()
+    local ChrDuplicateSync = require("controllers.chr.duplicate_sync_controller")
+    local chr = require("chr")
+
+    local bankBytes = {}
+    for i = 1, 32 do bankBytes[i] = 0 end
+    chr.setTilePixel(bankBytes, 0, 0, 0, 3)
+    chr.setTilePixel(bankBytes, 1, 0, 0, 3)
+
+    local tileA = Tile.fromCHR(bankBytes, 0)
+    tileA._bankBytesRef = bankBytes
+    tileA._bankIndex = 1
+
+    local state = {
+      chrBanksBytes = { bankBytes },
+      tilesPool = {
+        { [0] = tileA },
+      },
+    }
+    ChrDuplicateSync.buildSyncGroups(state)
+
+    local layer = { kind = "tile", items = { [1] = tileA } }
+    local win = {
+      kind = "chr",
+      layers = { layer },
+      getActiveLayerIndex = function() return 1 end,
+      getSelected = function() return 0, 0, 1 end,
+      get = function() return tileA end,
+    }
+
+    local ctx = {
+      getMode = function() return "tile" end,
+      setMode = function() end,
+      getFocus = function() return win end,
+      setStatus = function() end,
+      setColor = function() end,
+      wm = function() return { getFocus = function() return win end } end,
+      app = {
+        syncDuplicateTiles = true,
+        appEditState = state,
+        markUnsaved = function() end,
+      },
+    }
+
+    KeyboardInput.setup(ctx, {
+      ctrlDown = function() return false end,
+      shiftDown = function() return false end,
+      altDown = function() return true end,
+    })
+
+    KeyboardInput.keypressed("right", ctx.app)
+
+    expect(tileA:getPixel(0, 0)).toBe(0)
+    expect(tileA:getPixel(1, 0)).toBe(3)
+    local dupPixels = chr.decodeTile(bankBytes, 1)
+    expect(dupPixels[1]).toBe(0)
+    expect(dupPixels[2]).toBe(3)
+
+    local syncedDup = state.tilesPool[1] and state.tilesPool[1][1]
+    expect(syncedDup).toBeTruthy()
+    expect(syncedDup:getPixel(0, 0)).toBe(0)
+    expect(syncedDup:getPixel(1, 0)).toBe(3)
+  end)
 end)
 
 describe("keyboard_input.lua - shift+left/right palette rotation", function()
