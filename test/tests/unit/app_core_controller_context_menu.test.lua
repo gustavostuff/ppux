@@ -684,6 +684,56 @@ describe("core_controller.lua - contextual menu helpers", function()
     expect(status).toBe("Sprite put on top of background")
   end)
 
+  it("shows Override bank index or Remove bank override on OAM sprite menus", function()
+    local shown = nil
+    local status = nil
+    local sprite = { bank = 1, tile = 3, startAddr = 0x204 }
+    local layer = {
+      kind = "sprite",
+      items = {
+        { bank = 1, tile = 0, startAddr = 0x200 },
+        sprite,
+      },
+    }
+    local win = { kind = "ppu_frame", layers = { layer } }
+    local app = setmetatable({
+      appEditState = { chrBanksBytes = { "a", "b", "c" } },
+      showSpriteBankOverrideModal = function(_, targetWin, layerIndex, itemIndex)
+        shown = { win = targetWin, layerIndex = layerIndex, itemIndex = itemIndex }
+        return true
+      end,
+      setStatus = function(_, message)
+        status = message
+      end,
+      _applySpriteBankOverride = function(_, _, _, _, bankOverride)
+        sprite.bankOverride = bankOverride
+        return 1
+      end,
+    }, AppCoreController)
+    local context = {
+      win = win,
+      layerIndex = 1,
+      layer = layer,
+      itemIndex = 2,
+      item = sprite,
+      tileIndex = 3,
+    }
+
+    local items = app:_buildSelectInChrContextMenuItems(context)
+    expect(items[5].text).toBe("Override bank index")
+    expect(items[5].enabled).toBe(true)
+    items[5].callback()
+    expect(shown.win).toBe(win)
+    expect(shown.itemIndex).toBe(2)
+
+    sprite.bankOverride = 2
+    local marked = app:_buildSelectInChrContextMenuItems(context)
+    expect(marked[5].text).toBe("Remove bank override")
+    marked[5].callback()
+    expect(sprite.bankOverride).toBeNil()
+    expect(status).toBe("Removed sprite bank override")
+  end)
+
   it("enables Reset position on OAM select-in-CHR menu when sprite is offset from ROM base", function()
     local undoAdded = false
     local marked = nil

@@ -597,6 +597,9 @@ local function drawOverlays(app)
   if app.ppuFrameSpriteLayerModeModal then
     app.ppuFrameSpriteLayerModeModal:draw(app.canvas)
   end
+  if app.spriteBankOverrideModal then
+    app.spriteBankOverrideModal:draw(app.canvas)
+  end
   if app.ppuFrameAddSpriteModal then
     app.ppuFrameAddSpriteModal:draw(app.canvas)
   end

@@ -1916,5 +1916,208 @@ function AppCoreController:applyChrTileGroupToPatternTableWindow(dstWin, drag)
   return true
 end
 
+local function chrBankCount(app)
+  local banks = app and app.appEditState and app.appEditState.chrBanksBytes
+  if type(banks) ~= "table" then
+    return 0
+  end
+  local n = #banks
+  if n > 0 then
+    return n
+  end
+  local maxBank = 0
+  for k, v in pairs(banks) do
+    if type(k) == "number" and v ~= nil and k > maxBank then
+      maxBank = k
+    end
+  end
+  return maxBank
+end
+
+local function collectOamSpriteMenuTargets(win, layer, itemIndex)
+  local SpriteController = require("controllers.sprite.sprite_controller")
+  local indices = SpriteController.getSelectedSpriteIndices(layer)
+  local includesClicked = false
+  for _, idx in ipairs(indices) do
+    if idx == itemIndex then
+      includesClicked = true
+      break
+    end
+  end
+  if not includesClicked or #indices == 0 then
+    indices = { itemIndex }
+  end
+  local sprites = {}
+  local layerItems = layer and layer.items or {}
+  for _, idx in ipairs(indices) do
+    local sprite = layerItems[idx]
+    if sprite and sprite.removed ~= true then
+      sprites[#sprites + 1] = sprite
+    end
+  end
+  return sprites, indices
+end
+
+local function spriteHasBankOverride(sprite)
+  return sprite and type(sprite.bankOverride) == "number" and sprite.bankOverride >= 1
+end
+
+function AppCoreController:_oamSpriteSelectionHasBankOverride(win, layer, itemIndex)
+  local sprites = collectOamSpriteMenuTargets(win, layer, itemIndex)
+  if #sprites == 0 then
+    return false
+  end
+  for _, sprite in ipairs(sprites) do
+    if not spriteHasBankOverride(sprite) then
+      return false
+    end
+  end
+  return true
+end
+
+function AppCoreController:_defaultSpriteBankOverrideSpinnerValue(sprite)
+  if spriteHasBankOverride(sprite) then
+    return sprite.bankOverride - 1
+  end
+  local topRef = sprite and sprite.topRef
+  local bank = topRef and tonumber(topRef._bankIndex) or tonumber(sprite and sprite.bank)
+  if type(bank) == "number" and bank >= 1 then
+    return math.floor(bank) - 1
+  end
+  return 0
+end
+
+function AppCoreController:_defaultSpriteBankOverridePage(sprite)
+  if sprite and sprite.pageOverride == 2 then
+    return 2
+  end
+  if sprite and sprite.pageOverride == 1 then
+    return 1
+  end
+  local topRef = sprite and sprite.topRef
+  local tileIndex = topRef and tonumber(topRef.index)
+  if type(tileIndex) == "number" and tileIndex >= 256 then
+    return 2
+  end
+  return 1
+end
+
+function AppCoreController:_applySpriteBankOverride(win, layerIndex, itemIndex, bankOverride, pageOverride)
+  if not (win and (win.kind == "ppu_frame" or win.kind == "oam_animation")) then
+    return 0
+  end
+  local layer = win.layers and win.layers[layerIndex]
+  if not (layer and layer.kind == "sprite") then
+    return 0
+  end
+
+  local sprites = collectOamSpriteMenuTargets(win, layer, itemIndex)
+  if #sprites == 0 then
+    return 0
+  end
+
+  local normalized = nil
+  local normalizedPage = nil
+  if type(bankOverride) == "number" then
+    normalized = math.floor(bankOverride)
+    if normalized < 1 then
+      normalized = nil
+    else
+      normalizedPage = (tonumber(pageOverride) == 2) and 2 or 1
+    end
+  end
+
+  local actions = {}
+  local changed = 0
+  for _, sprite in ipairs(sprites) do
+    local beforeBank = sprite.bankOverride
+    local beforePage = sprite.pageOverride
+    if beforeBank ~= normalized or beforePage ~= normalizedPage then
+      sprite.bankOverride = normalized
+      sprite.pageOverride = normalizedPage
+      changed = changed + 1
+      actions[#actions + 1] = {
+        win = win,
+        layerIndex = layerIndex,
+        sprite = sprite,
+        before = { bankOverride = beforeBank, pageOverride = beforePage },
+        after = { bankOverride = normalized, pageOverride = normalizedPage },
+      }
+    end
+  end
+
+  if changed <= 0 then
+    return 0
+  end
+
+  local SpriteController = require("controllers.sprite.sprite_controller")
+  local state = self.appEditState or {}
+  SpriteController.hydrateSpriteLayer(layer, {
+    romRaw = state.romRaw or "",
+    tilesPool = state.tilesPool,
+    appEditState = state,
+    keepWorld = true,
+  })
+
+  if self.undoRedo and self.undoRedo.addDragEvent then
+    self.undoRedo:addDragEvent({
+      type = "sprite_drag",
+      mode = "bank_override",
+      actions = actions,
+    })
+  end
+  if self.markUnsaved then
+    self:markUnsaved("sprite_bank_override")
+  end
+  return changed
+end
+
+function AppCoreController:showSpriteBankOverrideModal(win, layerIndex, itemIndex)
+  if not (self.spriteBankOverrideModal and win and (win.kind == "ppu_frame" or win.kind == "oam_animation")) then
+    return false
+  end
+  local layer = win.layers and win.layers[layerIndex]
+  if not (layer and layer.kind == "sprite") then
+    return false
+  end
+  local bankCount = chrBankCount(self)
+  if bankCount < 1 then
+    self:setStatus("No CHR banks available")
+    return false
+  end
+
+  local sprites = collectOamSpriteMenuTargets(win, layer, itemIndex)
+  local clicked = layer.items and layer.items[itemIndex]
+  local targetSprite = clicked or sprites[1]
+  local initialBank = self:_defaultSpriteBankOverrideSpinnerValue(targetSprite)
+  local initialPage = self:_defaultSpriteBankOverridePage(targetSprite)
+  local maxBank = bankCount - 1
+  if initialBank > maxBank then
+    initialBank = maxBank
+  end
+
+  self.spriteBankOverrideModal:show({
+    title = "Override bank index",
+    initialBank = initialBank,
+    initialPage = initialPage,
+    maxBank = maxBank,
+    onConfirm = function(spinnerBank, page)
+      local bankOverride = math.floor(tonumber(spinnerBank) or 0) + 1
+      local pageOverride = (tonumber(page) == 2) and 2 or 1
+      local changed = self:_applySpriteBankOverride(win, layerIndex, itemIndex, bankOverride, pageOverride)
+      local pageLabel = (pageOverride == 2) and "Two" or "One"
+      if changed <= 0 then
+        self:setStatus("Sprite bank override already set")
+      elseif changed == 1 then
+        self:setStatus(string.format("Overrode sprite bank index to %d, page %s", spinnerBank, pageLabel))
+      else
+        self:setStatus(string.format("Overrode %d sprite bank indexes to %d, page %s", changed, spinnerBank, pageLabel))
+      end
+      return true
+    end,
+  })
+  return true
+end
+
 end
 

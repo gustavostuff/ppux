@@ -535,6 +535,46 @@ local function applySpriteDragEvent(event, direction, app)
     return false
   end
 
+  if event.mode == "bank_override" then
+    local SpriteController = require("controllers.sprite.sprite_controller")
+    local layersToHydrate = {}
+    local applied = 0
+    for _, act in ipairs(event.actions) do
+      local sprite = act.sprite
+      if sprite then
+        local state = (direction == "undo") and act.before or act.after
+        if state then
+          sprite.bankOverride = state.bankOverride
+          sprite.pageOverride = state.pageOverride
+          applied = applied + 1
+          local win = act.win
+          local li = act.layerIndex
+          if win and win.layers and type(li) == "number" then
+            local layer = win.layers[li]
+            if layer and layer.kind == "sprite" then
+              layersToHydrate[layer] = true
+            end
+          end
+        end
+      end
+    end
+    if applied == 0 then
+      return false
+    end
+    local editState = app and app.appEditState
+    local romRaw = (editState and editState.romRaw) or ""
+    local tilesPool = editState and editState.tilesPool
+    for layer in pairs(layersToHydrate) do
+      SpriteController.hydrateSpriteLayer(layer, {
+        romRaw = romRaw,
+        tilesPool = tilesPool,
+        appEditState = editState,
+        keepWorld = true,
+      })
+    end
+    return true
+  end
+
   if event.mode == "sprite_binding" then
     local SpriteController = require("controllers.sprite.sprite_controller")
     local layersToHydrate = {}
@@ -1363,6 +1403,8 @@ local function describeSpriteDrag(event)
     return "Sprite palette"
   elseif mode == "sprite_binding" then
     return "Sprite binding"
+  elseif mode == "bank_override" then
+    return "Sprite bank override"
   end
   return "Sprite move"
 end

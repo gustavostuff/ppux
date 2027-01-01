@@ -63,6 +63,60 @@ local function getAppEditStateHint(overrideState)
   return app and app.appEditState or nil
 end
 
+local function normalizeBankOverride(value)
+  local n = tonumber(value)
+  if type(n) ~= "number" then
+    return nil
+  end
+  n = math.floor(n)
+  if n < 1 then
+    return nil
+  end
+  return n
+end
+
+local function normalizePageOverride(value)
+  local n = tonumber(value)
+  if n == 2 then
+    return 2
+  end
+  if n == 1 then
+    return 1
+  end
+  return nil
+end
+
+local function logicalPatternIndex(tileIndex)
+  local lg = tonumber(tileIndex) or 0
+  lg = math.floor(lg % 256)
+  if lg < 0 then
+    lg = lg + 256
+  end
+  return lg
+end
+
+-- Page One starts at CHR 0, page Two at CHR 256. Legacy overrides without a page
+-- keep the pattern-table half currently mapped for this logical index.
+local function chrIndexForBankOverride(layer, logicalIndex, pageOverride)
+  local logical = logicalPatternIndex(logicalIndex)
+  local page = normalizePageOverride(pageOverride)
+  if not page then
+    page = 1
+    if layer and PatternTableMapping.validate(layer.patternTable) then
+      local map = PatternTableMapping.getMapForLayer(layer)
+      local entry = map and map[logical]
+      if entry then
+        if type(entry.tileIndex) == "number" then
+          page = (entry.tileIndex >= 256) and 2 or 1
+        elseif type(entry.page) == "number" then
+          page = (entry.page >= 2) and 2 or 1
+        end
+      end
+    end
+  end
+  return ((page - 1) * 256) + logical
+end
+
 local function resolveTileRef(tilesPool, appEditState, bankIndex, tileIndex)
   if type(bankIndex) ~= "number" or type(tileIndex) ~= "number" then
     return nil
@@ -95,9 +149,74 @@ function M.ensureTileRefsForSpriteItem(item, layerMode, tilesPool, appEditState,
     return
   end
 
+  local bankOverride = normalizeBankOverride(item.bankOverride)
+  local pageOverride = normalizePageOverride(item.pageOverride)
   local usePatternTable = type(item.startAddr) == "number"
       and layer ~= nil
       and PatternTableMapping.validate(layer.patternTable)
+
+  if bankOverride then
+    if usePatternTable or pageOverride then
+      if layerMode == "8x16" then
+        local pairBelow =
+          (type(item.startAddr) ~= "number") and item.tileBelow or nil
+        local topLogical, botLogical = resolve8x16PairLogical(item.tile, pairBelow)
+        if topLogical == nil then
+          item.topRef = nil
+          item.botRef = nil
+          return
+        end
+        item.tile = topLogical
+        item.tileBelow = botLogical
+        item.topRef = resolveTileRef(
+          tilesPool,
+          appEditState,
+          bankOverride,
+          chrIndexForBankOverride(layer, topLogical, pageOverride)
+        )
+        item.botRef = resolveTileRef(
+          tilesPool,
+          appEditState,
+          bankOverride,
+          chrIndexForBankOverride(layer, botLogical, pageOverride)
+        )
+      else
+        local lg = logicalPatternIndex(item.tile)
+        item.tile = lg
+        item.tileBelow = nil
+        item.topRef = resolveTileRef(
+          tilesPool,
+          appEditState,
+          bankOverride,
+          chrIndexForBankOverride(layer, lg, pageOverride)
+        )
+        item.botRef = nil
+      end
+      return
+    end
+
+    local bank = bankOverride
+    local tile = item.tile
+    if type(tile) ~= "number" then
+      return
+    end
+    if layerMode == "8x16" then
+      local topIndex, belowIndex = resolve8x16Pair(tile, item.tileBelow)
+      if topIndex == nil then
+        item.topRef = nil
+        item.botRef = nil
+        return
+      end
+      item.tile = topIndex
+      item.tileBelow = belowIndex
+      item.topRef = resolveTileRef(tilesPool, appEditState, bank, topIndex)
+      item.botRef = resolveTileRef(tilesPool, appEditState, bank, belowIndex)
+    else
+      item.topRef = resolveTileRef(tilesPool, appEditState, bank, tile)
+      item.botRef = nil
+    end
+    return
+  end
 
   if usePatternTable then
     if layerMode == "8x16" then
@@ -377,6 +496,14 @@ function M.snapshotSpriteLayer(layer, opts)
       if s._behindBackgroundOverrideSet == true then
         entry.behindBackground = (s.behindBackground == true)
       end
+      local bankOverride = normalizeBankOverride(s.bankOverride)
+      if bankOverride then
+        entry.bankOverride = bankOverride
+        local pageOverride = normalizePageOverride(s.pageOverride)
+        if pageOverride then
+          entry.pageOverride = pageOverride
+        end
+      end
     else
       entry = {
         paletteNumber = s.paletteNumber,
@@ -389,6 +516,14 @@ function M.snapshotSpriteLayer(layer, opts)
       }
       if s._behindBackgroundOverrideSet == true then
         entry.behindBackground = (s.behindBackground == true)
+      end
+      local bankOverride = normalizeBankOverride(s.bankOverride)
+      if bankOverride then
+        entry.bankOverride = bankOverride
+        local pageOverride = normalizePageOverride(s.pageOverride)
+        if pageOverride then
+          entry.pageOverride = pageOverride
+        end
       end
     end
 
@@ -474,6 +609,14 @@ function M.applySnapshotToSpriteLayer(layer, snapshot, opts)
       if entry.paletteNumber ~= nil then
         oam._paletteNumberOverrideSet = true
       end
+      local bankOverride = normalizeBankOverride(entry.bankOverride)
+      local pageOverride = bankOverride and normalizePageOverride(entry.pageOverride) or nil
+      if bankOverride then
+        oam.bankOverride = bankOverride
+        if pageOverride then
+          oam.pageOverride = pageOverride
+        end
+      end
       applyMirrorsFromLayoutEntry(entry, oam)
       if s then
         s.startAddr = oam.startAddr
@@ -482,6 +625,8 @@ function M.applySnapshotToSpriteLayer(layer, snapshot, opts)
         s.bank = nil
         s.tile = nil
         s.tileBelow = nil
+        s.bankOverride = bankOverride
+        s.pageOverride = pageOverride
         s.dx = dx
         s.dy = dy
         s.x = nil
@@ -496,6 +641,8 @@ function M.applySnapshotToSpriteLayer(layer, snapshot, opts)
       s.bank = entry.bank
       s.tile = entry.tile
       s.tileBelow = nil
+      s.bankOverride = normalizeBankOverride(entry.bankOverride)
+      s.pageOverride = s.bankOverride and normalizePageOverride(entry.pageOverride) or nil
       s.paletteNumber = entry.paletteNumber
       s._mirrorXOverrideSet = (entry.mirrorX ~= nil)
       s._mirrorYOverrideSet = (entry.mirrorY ~= nil)
@@ -515,6 +662,8 @@ function M.applySnapshotToSpriteLayer(layer, snapshot, opts)
       items[idx] = {
         bank = entry.bank,
         tile = entry.tile,
+        bankOverride = normalizeBankOverride(entry.bankOverride),
+        pageOverride = normalizeBankOverride(entry.bankOverride) and normalizePageOverride(entry.pageOverride) or nil,
         paletteNumber = entry.paletteNumber,
         mirrorX = (entry.mirrorX ~= nil) and entry.mirrorX or false,
         mirrorY = (entry.mirrorY ~= nil) and entry.mirrorY or false,

@@ -352,6 +352,7 @@ function M.refreshModalChromeFromAppearanceChange(app)
     app.renameWindowModal,
     app.romPaletteAddressModal,
     app.ppuFrameSpriteLayerModeModal,
+    app.spriteBankOverrideModal,
     app.ppuFrameRangeModal,
     app.ppuFramePatternRangeModal,
     app.ppuFrameAddSpriteModal,

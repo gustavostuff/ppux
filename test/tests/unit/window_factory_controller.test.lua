@@ -114,7 +114,7 @@ describe("window_factory_controller.lua", function()
           name = "Frame 1",
           linkedPatternTableWindowId = "pt_a",
           items = {
-            { startAddr = 32, paletteNumber = 3, dx = 1, dy = 2 },
+            { startAddr = 32, paletteNumber = 3, dx = 1, dy = 2, bankOverride = 2, pageOverride = 2 },
           },
         },
       },
@@ -127,6 +127,8 @@ describe("window_factory_controller.lua", function()
     expect(#layer.items).toBe(1)
     expect(layer.items[1].startAddr).toBe(32)
     expect(layer.items[1].paletteNumber).toBe(3)
+    expect(layer.items[1].bankOverride).toBe(2)
+    expect(layer.items[1].pageOverride).toBe(2)
   end)
 
   it("finalizeWindow repairs zero visible viewport dimensions from layout", function()

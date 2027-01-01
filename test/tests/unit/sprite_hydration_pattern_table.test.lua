@@ -245,4 +245,67 @@ describe("sprite hydration — pattern table + 8x16", function()
     expect(s.worldX).toBe(writtenX)
     expect(s.worldY).toBe(writtenY)
   end)
+
+  it("resolves OAM sprites from an overridden CHR bank and page", function()
+    local bank1Tile = { id = "b1" }
+    local bank2Page1 = { id = "b2p1" }
+    local bank2Page2 = { id = "b2p2" }
+    local tilesPool = {
+      [1] = {
+        [4] = bank1Tile,
+        [260] = { id = "b1p2" },
+      },
+      [2] = {
+        [4] = bank2Page1,
+        [260] = bank2Page2,
+      },
+    }
+
+    local layer = {
+      kind = "sprite",
+      patternTable = identityPatternTable(),
+    }
+    local item = {
+      startAddr = 0x0200,
+      tile = 4,
+      bankOverride = 2,
+      pageOverride = 1,
+    }
+
+    Hydration.ensureTileRefsForSpriteItem(item, "8x8", tilesPool, {}, layer)
+    expect(item.topRef).toBe(bank2Page1)
+    expect(item.bankOverride).toBe(2)
+
+    item.pageOverride = 2
+    Hydration.ensureTileRefsForSpriteItem(item, "8x8", tilesPool, {}, layer)
+    expect(item.topRef).toBe(bank2Page2)
+  end)
+
+  it("snapshots and restores sprite bankOverride on OAM layout entries", function()
+    local layer = {
+      kind = "sprite",
+      mode = "8x8",
+      items = {
+        { startAddr = 0x0200, bankOverride = 3, pageOverride = 2, dx = 0, dy = 0 },
+      },
+    }
+
+    local snap = Hydration.snapshotSpriteLayer(layer)
+    expect(snap.items[1].bankOverride).toBe(3)
+    expect(snap.items[1].pageOverride).toBe(2)
+
+    local restored = {
+      kind = "sprite",
+      mode = "8x8",
+      items = {
+        { startAddr = 0x0200 },
+      },
+    }
+    Hydration.applySnapshotToSpriteLayer(restored, snap, {
+      romRaw = ("\0"):rep(0x0204),
+      tilesPool = { [3] = { [256] = {} } },
+    })
+    expect(restored.items[1].bankOverride).toBe(3)
+    expect(restored.items[1].pageOverride).toBe(2)
+  end)
 end)

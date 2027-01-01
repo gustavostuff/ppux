@@ -54,6 +54,15 @@ local function spriteOamSlotItemFromLayout(it)
   if type(it.baseY) == "number" then
     item.baseY = it.baseY
   end
+  if type(it.bankOverride) == "number" then
+    local bankOverride = math.floor(it.bankOverride)
+    if bankOverride >= 1 then
+      item.bankOverride = bankOverride
+      if it.pageOverride == 2 or it.pageOverride == 1 then
+        item.pageOverride = it.pageOverride
+      end
+    end
+  end
   return item
 end
 
@@ -470,7 +479,7 @@ function M.createOamAnimationWindow(w, tilesPool, ensureTiles)
             if it.bank ~= nil then
               ensureTiles(it.bank)
             end
-            table.insert(spriteLayer.items, applyLayoutBehindBackground({
+            local chrItem = applyLayoutBehindBackground({
               bank = it.bank,
               tile = it.tile,
               dx = it.dx,
@@ -482,7 +491,17 @@ function M.createOamAnimationWindow(w, tilesPool, ensureTiles)
               mirrorY = it.mirrorY,
               _mirrorXOverrideSet = (it.mirrorX ~= nil),
               _mirrorYOverrideSet = (it.mirrorY ~= nil),
-            }, it))
+            }, it)
+            if type(it.bankOverride) == "number" then
+              local bankOverride = math.floor(it.bankOverride)
+              if bankOverride >= 1 then
+                chrItem.bankOverride = bankOverride
+                if it.pageOverride == 2 or it.pageOverride == 1 then
+                  chrItem.pageOverride = it.pageOverride
+                end
+              end
+            end
+            table.insert(spriteLayer.items, chrItem)
           end
         end
       end
@@ -534,7 +553,7 @@ local function addPpuSpriteOverlayLayers(win, w, ensureTiles)
           if it.bank ~= nil then
             ensureTiles(it.bank)
           end
-          table.insert(spriteLayer.items, applyLayoutBehindBackground({
+          local chrItem = applyLayoutBehindBackground({
             bank = it.bank,
             tile = it.tile,
             dx = it.dx,
@@ -546,7 +565,17 @@ local function addPpuSpriteOverlayLayers(win, w, ensureTiles)
             mirrorY = it.mirrorY,
             _mirrorXOverrideSet = (it.mirrorX ~= nil),
             _mirrorYOverrideSet = (it.mirrorY ~= nil),
-          }, it))
+          }, it)
+          if type(it.bankOverride) == "number" then
+            local bankOverride = math.floor(it.bankOverride)
+            if bankOverride >= 1 then
+              chrItem.bankOverride = bankOverride
+              if it.pageOverride == 2 or it.pageOverride == 1 then
+                chrItem.pageOverride = it.pageOverride
+              end
+            end
+          end
+          table.insert(spriteLayer.items, chrItem)
         end
       end
 

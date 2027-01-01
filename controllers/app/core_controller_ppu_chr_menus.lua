@@ -1161,6 +1161,37 @@ function AppCoreController:_buildSelectInChrContextMenuItems(context)
         end
       end,
     })
+    local bankCount = 0
+    if self.appEditState and type(self.appEditState.chrBanksBytes) == "table" then
+      bankCount = #self.appEditState.chrBanksBytes
+      if bankCount < 1 then
+        for k, v in pairs(self.appEditState.chrBanksBytes) do
+          if type(k) == "number" and v ~= nil and k > bankCount then
+            bankCount = k
+          end
+        end
+      end
+    end
+    local hasOverride = self:_oamSpriteSelectionHasBankOverride(context.win, context.layer, context.itemIndex)
+    table.insert(items, 5, {
+      text = hasOverride and "Remove bank override" or "Override bank index",
+      menuGroup = "sel_chr_sprite_bank",
+      enabled = hasOverride or bankCount > 0,
+      callback = function()
+        if hasOverride then
+          local n = self:_applySpriteBankOverride(context.win, context.layerIndex, context.itemIndex, nil, nil)
+          if n <= 0 then
+            self:setStatus("Sprite bank override already removed")
+          elseif n == 1 then
+            self:setStatus("Removed sprite bank override")
+          else
+            self:setStatus(string.format("Removed bank override from %d sprites", n))
+          end
+          return
+        end
+        self:showSpriteBankOverrideModal(context.win, context.layerIndex, context.itemIndex)
+      end,
+    })
   end
   if context and context.layer and context.layer._runtimePatternTableRefLayer == true then
     items[#items + 1] = {

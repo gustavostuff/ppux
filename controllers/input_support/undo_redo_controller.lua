@@ -230,6 +230,7 @@ function UndoRedoController:addDragEvent(event)
         or event.mode == "copy"
         or event.mode == "palette"
         or event.mode == "sprite_binding"
+        or event.mode == "bank_override"
       )
     then
       self:_notifyUnsaved("sprite_move")

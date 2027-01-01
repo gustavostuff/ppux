@@ -115,6 +115,7 @@ local function refreshModalMetrics(app)
     app.renameWindowModal,
     app.romPaletteAddressModal,
     app.ppuFrameSpriteLayerModeModal,
+    app.spriteBankOverrideModal,
     app.ppuFrameRangeModal,
     app.textFieldDemoModal,
   }
