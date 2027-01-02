@@ -2002,6 +2002,64 @@ function AppCoreController:_defaultSpriteBankOverridePage(sprite)
   return 1
 end
 
+local function hydrateSpriteBankOverridePreview(app, layer, sprites)
+  local SpriteController = require("controllers.sprite.sprite_controller")
+  local state = app and app.appEditState or {}
+  local onlySprites = {}
+  for _, sprite in ipairs(sprites or {}) do
+    onlySprites[sprite] = true
+  end
+  SpriteController.hydrateSpriteLayer(layer, {
+    romRaw = state.romRaw or "",
+    tilesPool = state.tilesPool,
+    appEditState = state,
+    keepWorld = true,
+    onlySprites = onlySprites,
+  })
+end
+
+function AppCoreController:_beginSpriteBankOverridePreview(win, layerIndex, itemIndex)
+  local layer = win and win.layers and win.layers[layerIndex]
+  if not (layer and layer.kind == "sprite") then
+    self._spriteBankOverridePreview = nil
+    return
+  end
+  local sprites = collectOamSpriteMenuTargets(win, layer, itemIndex)
+  self._spriteBankOverridePreview = {
+    win = win,
+    layerIndex = layerIndex,
+    layer = layer,
+    sprites = sprites,
+  }
+end
+
+function AppCoreController:_previewSpriteBankOverride(spinnerBank, page)
+  local preview = self._spriteBankOverridePreview
+  if not (preview and preview.layer) then
+    return
+  end
+  local bankOverride = math.floor(tonumber(spinnerBank) or 0) + 1
+  local pageOverride = (tonumber(page) == 2) and 2 or 1
+  for _, sprite in ipairs(preview.sprites or {}) do
+    sprite._bankOverridePreview = bankOverride
+    sprite._pageOverridePreview = pageOverride
+  end
+  hydrateSpriteBankOverridePreview(self, preview.layer, preview.sprites)
+end
+
+function AppCoreController:_endSpriteBankOverridePreview()
+  local preview = self._spriteBankOverridePreview
+  self._spriteBankOverridePreview = nil
+  if not (preview and preview.layer) then
+    return
+  end
+  for _, sprite in ipairs(preview.sprites or {}) do
+    sprite._bankOverridePreview = nil
+    sprite._pageOverridePreview = nil
+  end
+  hydrateSpriteBankOverridePreview(self, preview.layer, preview.sprites)
+end
+
 function AppCoreController:_applySpriteBankOverride(win, layerIndex, itemIndex, bankOverride, pageOverride)
   if not (win and (win.kind == "ppu_frame" or win.kind == "oam_animation")) then
     return 0
@@ -2096,12 +2154,20 @@ function AppCoreController:showSpriteBankOverrideModal(win, layerIndex, itemInde
     initialBank = maxBank
   end
 
+  self:_beginSpriteBankOverridePreview(win, layerIndex, itemIndex)
   self.spriteBankOverrideModal:show({
     title = "Override bank index",
     initialBank = initialBank,
     initialPage = initialPage,
     maxBank = maxBank,
+    onChange = function(spinnerBank, page)
+      self:_previewSpriteBankOverride(spinnerBank, page)
+    end,
+    onCancel = function()
+      self:_endSpriteBankOverridePreview()
+    end,
     onConfirm = function(spinnerBank, page)
+      self:_endSpriteBankOverridePreview()
       local bankOverride = math.floor(tonumber(spinnerBank) or 0) + 1
       local pageOverride = (tonumber(page) == 2) and 2 or 1
       local changed = self:_applySpriteBankOverride(win, layerIndex, itemIndex, bankOverride, pageOverride)

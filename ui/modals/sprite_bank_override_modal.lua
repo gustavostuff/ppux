@@ -50,6 +50,7 @@ function Dialog.new()
     cellPaddingY = nil,
     onConfirm = nil,
     onCancel = nil,
+    onChange = nil,
     page = 1,
     panel = nil,
   }, Dialog)
@@ -60,6 +61,9 @@ function Dialog.new()
     max = 0,
     step = 1,
     valueWidth = 32,
+    onChange = function()
+      self:_notifyChange()
+    end,
   })
 
   self.pageButton = Button.new({
@@ -118,7 +122,14 @@ end
 function Dialog:togglePage()
   self.page = (self:getPage() == 2) and 1 or 2
   self:_updatePageButtonVisual()
+  self:_notifyChange()
   return self.page
+end
+
+function Dialog:_notifyChange()
+  if type(self.onChange) == "function" then
+    self.onChange(self:getBankIndex(), self:getPage())
+  end
 end
 
 function Dialog:isVisible()
@@ -130,6 +141,7 @@ function Dialog:show(opts)
   self.title = opts.title or "Override bank index"
   self.onConfirm = opts.onConfirm
   self.onCancel = opts.onCancel
+  self.onChange = opts.onChange
   self.visible = true
 
   local maxBank = math.max(0, math.floor(tonumber(opts.maxBank) or 0))
@@ -157,6 +169,7 @@ function Dialog:show(opts)
   self.applyButton.hovered = false
   self.cancelButton.hovered = false
   rebuildPanel(self)
+  self:_notifyChange()
 end
 
 function Dialog:hide()
@@ -169,6 +182,7 @@ function Dialog:hide()
   self.cancelButton.hovered = false
   self.onConfirm = nil
   self.onCancel = nil
+  self.onChange = nil
   if self.panel then
     self.panel:setVisible(false)
   end

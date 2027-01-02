@@ -149,8 +149,11 @@ function M.ensureTileRefsForSpriteItem(item, layerMode, tilesPool, appEditState,
     return
   end
 
-  local bankOverride = normalizeBankOverride(item.bankOverride)
-  local pageOverride = normalizePageOverride(item.pageOverride)
+  local previewBank = normalizeBankOverride(item._bankOverridePreview)
+  local bankOverride = previewBank or normalizeBankOverride(item.bankOverride)
+  local pageOverride = previewBank
+    and normalizePageOverride(item._pageOverridePreview)
+    or normalizePageOverride(item.pageOverride)
   local usePatternTable = type(item.startAddr) == "number"
       and layer ~= nil
       and PatternTableMapping.validate(layer.patternTable)

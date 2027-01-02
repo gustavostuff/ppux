@@ -566,7 +566,7 @@ function love.update(dt)
     scrollY = clampScroll(scrollY, m.maxScroll)
   end
   if state.isComplete and not slowReportPrinted then
-    printSlowestTestsReport(10)
+    printSlowestTestsReport(80)
     slowReportPrinted = true
   end
 end

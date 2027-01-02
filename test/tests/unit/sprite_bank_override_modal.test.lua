@@ -35,6 +35,26 @@ describe("sprite_bank_override_modal.lua", function()
     expect(modal:isVisible()).toBe(false)
   end)
 
+  it("notifies bank and page changes for live sprite preview", function()
+    local modal = SpriteBankOverrideModal.new()
+    local changes = {}
+    modal:show({
+      initialBank = 1,
+      initialPage = 1,
+      maxBank = 4,
+      onChange = function(bank, page)
+        changes[#changes + 1] = { bank = bank, page = page }
+      end,
+    })
+
+    expect(changes[1].bank).toBe(1)
+    expect(changes[1].page).toBe(1)
+    modal.bankSpinner:adjust(1)
+    modal:togglePage()
+    expect(changes[#changes].bank).toBe(2)
+    expect(changes[#changes].page).toBe(2)
+  end)
+
   it("clamps the spinner to the available bank range", function()
     local modal = SpriteBankOverrideModal.new()
     modal:show({

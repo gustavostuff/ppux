@@ -123,4 +123,51 @@ describe("sprite bank override", function()
     expect(layer.items[1].pageOverride).toBe(1)
     expect(layer.items[1].topRef.id).toBe("b2")
   end)
+
+  it("previews bank and page on the OAM sprites and restores them on cancel", function()
+    local bank1 = { id = "b1" }
+    local bank2Page1 = { id = "b2p1" }
+    local bank2Page2 = { id = "b2p2" }
+    local tilesPool = {
+      [1] = { [4] = bank1 },
+      [2] = { [4] = bank2Page1, [260] = bank2Page2 },
+    }
+    local sprite = { startAddr = 0x0200, tile = 4 }
+    local layer = {
+      kind = "sprite",
+      mode = "8x8",
+      patternTable = identityPatternTable(),
+      items = { sprite },
+    }
+    local win = { kind = "ppu_frame", layers = { layer } }
+    local app = makeApp(layer, tilesPool)
+    app.appEditState.romRaw = ("\0"):rep(0x0200) .. string.char(0, 4, 0, 0) .. ("\0"):rep(12)
+    app.spriteBankOverrideModal = require("ui.modals.sprite_bank_override_modal").new()
+
+    Hydration.hydrateSpriteLayer(layer, {
+      romRaw = app.appEditState.romRaw,
+      tilesPool = tilesPool,
+      appEditState = app.appEditState,
+    })
+    expect(sprite.topRef).toBe(bank1)
+
+    expect(app:showSpriteBankOverrideModal(win, 1, 1)).toBe(true)
+    expect(sprite.topRef).toBe(bank1)
+    expect(sprite.bankOverride).toBeNil()
+
+    app.spriteBankOverrideModal.bankSpinner:setValue(1)
+    expect(sprite.topRef).toBe(bank2Page1)
+    expect(sprite.bankOverride).toBeNil()
+
+    app.spriteBankOverrideModal:togglePage()
+    expect(sprite.topRef).toBe(bank2Page2)
+    expect(sprite._bankOverridePreview).toBe(2)
+    expect(sprite._pageOverridePreview).toBe(2)
+
+    app.spriteBankOverrideModal:handleKey("escape")
+    expect(sprite.topRef).toBe(bank1)
+    expect(sprite._bankOverridePreview).toBeNil()
+    expect(sprite.bankOverride).toBeNil()
+    expect(app.undoRedo:canUndo()).toBe(false)
+  end)
 end)
